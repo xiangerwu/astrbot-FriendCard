@@ -52,7 +52,7 @@ def event(message="order-1", uid="123"):
     return SimpleNamespace(
         get_sender_id=lambda: uid, get_platform_name=lambda: "discord",
         unified_msg_origin="group:one", message_obj=SimpleNamespace(message_id=message),
-        stop_event=lambda: None, chain_result=lambda chain: chain,
+        stop_event=lambda: None, is_slash_command=lambda: False, chain_result=lambda chain: chain,
         plain_result=lambda text: text, send=AsyncMock(),
     )
 
@@ -66,7 +66,7 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
     star = SimpleNamespace(usage_manager=usage, get_usage_scope=lambda e: f"user:discord:{e.get_sender_id()}", is_usage_limit_admin=lambda e: False)
     context = SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(activated=True, star_cls=star))
     plugin = object.__new__(FriendCardPlugin)
-    plugin.config = {"checkin_affection_product_enabled": True, "checkin_omnidraw_link_enabled": True, "checkin_omnidraw_quota_daily_max": 3}
+    plugin.config = {"checkin_affection_price": 100, "checkin_affection_amount": 0.1, "checkin_affection_product_enabled": True, "checkin_omnidraw_link_enabled": True, "checkin_omnidraw_quota_daily_max": 3}
     plugin.checkin_store = store
     plugin.image_quota = ImageQuotaLink(context, store)
     e = event()
@@ -114,14 +114,13 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
     assert (await store.get_profile("123")).coins == before.coins - 250
     denied = await collect(plugin, event("background-1"), "背景")
     assert denied[0][0].title == "暫時無法購買"
-    e.send.assert_awaited_once()
+    e.send.assert_not_called()
     plugin.image_quota.close()
 
 
 async def collect(plugin, e, *args):
-    await plugin.cmd_friend_shop(e, *args)
-    e.send.assert_awaited_once()
-    return [e.send.await_args.args[0]]
+    from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop
+    return [await handle_shop(plugin, e, args[0] if args else "", args[1] if len(args) > 1 else "")]
 
 
 @pytest.mark.asyncio
@@ -232,7 +231,8 @@ async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
     await scheduler._process_stages(e)
     e.send.assert_awaited_once()
     transport.interaction_followup_webhook.send.assert_awaited_once()
-    assert transport.interaction_followup_webhook.send.await_args.kwargs["embeds"][0].title == "🐳 小鯨魚白飯小舖"
+    assert "embeds" not in transport.interaction_followup_webhook.send.await_args.kwargs
+    assert transport.interaction_followup_webhook.send.await_args.kwargs["view"].children[0].label == "開啟私人商店"
     assert e.stopped
     assert e.get_result() is None
 
@@ -255,16 +255,16 @@ async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
     usage = Usage()
     star = SimpleNamespace(usage_manager=usage, get_usage_scope=lambda e: f"user:discord:{e.get_sender_id()}", is_usage_limit_admin=lambda e: False)
     plugin = object.__new__(FriendCardPlugin)
-    plugin.config = {"checkin_affection_product_enabled": True, "checkin_omnidraw_link_enabled": True, "checkin_omnidraw_quota_daily_max": 1}
+    plugin.config = {"checkin_affection_price": 100, "checkin_affection_amount": 0.1, "checkin_affection_product_enabled": True, "checkin_omnidraw_link_enabled": True, "checkin_omnidraw_quota_daily_max": 1}
     plugin.checkin_store = store
     plugin.image_quota = ImageQuotaLink(SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(activated=True, star_cls=star)), store)
     adapter = object.__new__(DiscordPlatformAdapter)
     adapter.bot_self_id = "999"
 
-    async def click(button, click_id, uid=123):
+    async def click(button, click_id, uid=123, private=True):
         raw = SimpleNamespace(data={"custom_id": button.custom_id}, id=click_id,
             guild_id=1, channel_id=2, user=SimpleNamespace(id=uid, display_name="測試"),
-            message=SimpleNamespace(id=3), followup=SimpleNamespace(send=AsyncMock()),
+            message=SimpleNamespace(id=3, flags=SimpleNamespace(ephemeral=private)), followup=SimpleNamespace(send=AsyncMock()),
             edit_original_response=AsyncMock())
         message = await adapter.convert_message({"type": "interaction", "interaction": raw})
         e = DiscordPlatformEvent(message.message_str, message, PlatformMetadata("discord", "test", "test"),
@@ -301,6 +301,11 @@ async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
     stranger.edit_original_response.assert_not_called()
     assert (await store.get_profile("123")).coins == before.coins
 
+    old = await click(pages[0].children[-1], 21, private=False)
+    assert "舊版公開商店" in old.followup.send.await_args.args[0]
+    old.edit_original_response.assert_not_called()
+    assert (await store.get_profile("123")).coins == before.coins
+
     receipts = await asyncio.gather(click(pages[0].children[-1], 30), click(pages[0].children[-1], 30))
     assert {r.followup.send.await_args.kwargs["embed"].title for r in receipts} == {"購買完成", "這筆訂單已完成"}
     assert all(r.followup.send.await_args.kwargs["ephemeral"] for r in receipts)
@@ -323,3 +328,59 @@ async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
     assert len(disabled.edit_original_response.await_args.kwargs["view"].children) == 3
     assert (await store.get_profile("123")).coins == before.coins - 175
     plugin.image_quota.close()
+
+
+@pytest.mark.asyncio
+async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments():
+    import inspect
+    from astrbot.core.message.message_event_result import MessageEventResult
+    from astrbot.core.platform.button_interaction import decode_button_callback
+    from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+    assert list(inspect.signature(FriendCardPlugin.cmd_friend_shop).parameters) == ["self", "event"]
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_affection_price": 100, "checkin_affection_amount": 0.1, "checkin_affection_product_enabled": True}
+    plugin.checkin_store = SimpleNamespace(favour_bridge=None,
+        find_profile=AsyncMock(return_value=SimpleNamespace(coins=138)), balance_operation=AsyncMock())
+    e = event()
+    e.chain_result = lambda chain: MessageEventResult(chain=chain)
+    e.is_slash_command = lambda: True
+    steps = []
+
+    async def followup(**kwargs):
+        if not steps:
+            assert set(kwargs) == {"content", "wait"}
+            assert "138" not in kwargs["content"]
+            steps.append("public_placeholder")
+        else:
+            assert steps == ["public_placeholder", "deleted"]
+            assert kwargs["ephemeral"] is True
+            assert "138" in kwargs["embed"].description
+            steps.append("private_shop")
+
+    async def delete():
+        assert steps == ["public_placeholder"]
+        steps.append("deleted")
+
+    raw = SimpleNamespace(followup=SimpleNamespace(send=AsyncMock(side_effect=followup)),
+        delete_original_response=AsyncMock(side_effect=delete))
+    e.message_obj.raw_message = raw
+    await plugin.cmd_friend_shop(e)
+    assert steps == ["public_placeholder", "deleted", "private_shop"]
+    e.send.assert_not_called()
+    plugin.checkin_store.balance_operation.assert_not_called()
+
+    # Ordinary text can only expose a balance-free launcher; its click opens a private page.
+    e.is_slash_command = lambda: False
+    await plugin.cmd_friend_shop(e)
+    launcher = e.send.await_args.args[0]
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+    parsed = await DiscordPlatformEvent._parse_to_discord(None, launcher)
+    assert parsed[3] == []
+    action, data = decode_button_callback(parsed[2].children[0].custom_id)
+    assert action == "friend_card.shop" and data["action"] == "open"
+    e.get_button_interaction = lambda: SimpleNamespace(data=data)
+    raw.followup.send = AsyncMock()
+    await handle_shop_button(plugin, e)
+    assert raw.followup.send.await_args.kwargs["ephemeral"] is True
+    assert "138" in raw.followup.send.await_args.kwargs["embed"].description
+    plugin.checkin_store.balance_operation.assert_not_called()

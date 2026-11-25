@@ -16,6 +16,50 @@
     "type": "object",
     "hint": "每日簽到、朋友卡與問候設定。",
     "items": {
+      "checkin_rice_min": {
+        "description": "簽到白飯最低值",
+        "type": "int",
+        "default": 50,
+        "slider": {
+          "min": 0,
+          "max": 1000000,
+          "step": 1
+        },
+        "hint": "最低值可等於最高值。每日隨機獎勵（含連續簽到、加持）限制於此區間；Favour 總上限另計。設定只影響尚未簽到的日期，不重抽已簽到獎勵。"
+      },
+      "checkin_rice_max": {
+        "description": "簽到白飯最高值",
+        "type": "int",
+        "default": 100,
+        "slider": {
+          "min": 0,
+          "max": 1000000,
+          "step": 1
+        },
+        "hint": "最低值可等於最高值。每日隨機獎勵（含連續簽到、加持）限制於此區間；Favour 總上限另計。設定只影響尚未簽到的日期，不重抽已簽到獎勵。"
+      },
+      "checkin_affection_min": {
+        "description": "簽到好感度最低值",
+        "type": "float",
+        "default": 0.05,
+        "slider": {
+          "min": 0,
+          "max": 1000,
+          "step": 0.01
+        },
+        "hint": "最低值可等於最高值。每日隨機獎勵（含連續簽到、加持）限制於此區間；Favour 總上限另計。設定只影響尚未簽到的日期，不重抽已簽到獎勵。"
+      },
+      "checkin_affection_max": {
+        "description": "簽到好感度最高值",
+        "type": "float",
+        "default": 0.5,
+        "slider": {
+          "min": 0,
+          "max": 1000,
+          "step": 0.01
+        },
+        "hint": "最低值可等於最高值。每日隨機獎勵（含連續簽到、加持）限制於此區間；Favour 總上限另計。設定只影響尚未簽到的日期，不重抽已簽到獎勵。"
+      },
       "checkin_affection_source": {
         "description": "好感度來源",
         "type": "string",
@@ -57,7 +101,7 @@
           "极致"
         ],
         "obvious_hint": true,
-        "hint": "省流量=2500×945，清晰=3250×1228，極致=4500×1701；畫面按檔位從同一張1500×945朋友卡與右側1000px透明留白放大。"
+        "hint": "省流量=1800×945，清晰=2340×1228，極致=3240×1701；中央卡片1500×945，左右各150px透明留白，依檔位等比例放大。"
       },
       "checkin_avatar_enabled": {
         "description": "顯示頭像",
@@ -161,12 +205,12 @@
         "description": "上架白飯換好感度",
         "type": "bool",
         "default": false,
-        "hint": "開放 /商店 好感；每次購買一份，扣白飯與好感度入帳一起完成。"
+        "hint": "開放私人商店的好感度購買按鈕；每次購買一份，扣白飯與好感度入帳一起完成。"
       },
       "checkin_affection_price": {
         "description": "每份好感度商品價格（白飯）",
         "type": "int",
-        "default": 100,
+        "default": 200,
         "slider": {
           "min": 1,
           "max": 1000000,
@@ -176,13 +220,13 @@
       "checkin_affection_amount": {
         "description": "每份增加好感度",
         "type": "float",
-        "default": 0.1,
+        "default": 1.0,
         "slider": {
           "min": 0.01,
           "max": 1000,
           "step": 0.01
         },
-        "hint": "最多兩位小數。每日簽到仍維持原本 0.05～0.50；此處是另外購買的商品。"
+        "hint": "最多兩位小數。簽到獎勵由簽到區間決定；此處是另外購買的商品。"
       }
     }
   },

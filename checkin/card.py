@@ -18,7 +18,7 @@ from .themes import DEFAULT_CHECKIN_THEME_ID, get_checkin_theme
 
 
 LOG_PREFIX = "[FriendCard]"
-CHECKIN_CARD_WIDTH = 2500
+CHECKIN_CARD_WIDTH = 1800
 CHECKIN_CARD_HEIGHT = 945
 
 _PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -457,6 +457,10 @@ def _compress_artwork_for_card(
 
 
 def checkin_card_components(event, path: str) -> list:
-    from astrbot.api.message_components import Image
+    from astrbot.api.message_components import File, Image
 
+    if event.get_platform_name() == "discord":
+        from .discord_shop import ShopEmbed
+        return [File(name="friend-card.png", file=path),
+                ShopEmbed(image="attachment://friend-card.png")]
     return [Image.fromFileSystem(path)]

@@ -4,7 +4,6 @@ from contextvars import ContextVar
 from functools import wraps
 from datetime import datetime
 import inspect
-import hashlib
 from pathlib import Path
 import sqlite3
 
@@ -139,15 +138,6 @@ def current_reward(user_id, date_key, reward):
     state = _active.get()
     bridge = state[0] if state else _default
     return bridge.reward_for_record(user_id, date_key, reward) if bridge else reward
-
-
-def favour_reward(user_id, date_key, bonus, boosted):
-    if _default is None:
-        return None
-    seed = hashlib.sha256(f"favour-checkin|{date_key}|{user_id}".encode()).digest()
-    base = (5 + int.from_bytes(seed[:8], "big") % 46) / 100
-    bonus = min(bonus, max(0.0, round(0.5 - base, 2)))
-    return base, bonus, round(min(0.5, (base + bonus) * (2 if boosted else 1)), 2)
 
 
 def favour_level(value):

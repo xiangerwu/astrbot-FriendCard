@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 import hashlib
 import random
+import math
 from typing import Any
 
 from .models import (
@@ -13,6 +14,12 @@ from .models import (
     MIN_AFFECTION,
     SHANGHAI_TZ,
     CheckinProfile,
+    BOOST_MULTIPLIER,
+    STREAK_STEP_DAYS,
+    STREAK_COIN_BONUS,
+    STREAK_COIN_BONUS_MAX,
+    STREAK_AFFECTION_BONUS,
+    STREAK_AFFECTION_BONUS_MAX,
 )
 
 
@@ -85,13 +92,35 @@ def boost_status_text(profile: CheckinProfile, date_key: str | None = None) -> s
     return f"生效中，剩余 {remaining} 天"
 
 
-def daily_base_reward(user_id: str, date_key: str) -> tuple[int, float]:
+def validate_reward_ranges(coin_range, affection_range):
+    if any(type(v) is not int or not 0 <= v <= 1_000_000 for v in coin_range):
+        raise ValueError("簽到白飯區間須為 0～1000000 的整數")
+    if any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 1000 or round(v, 2) != v for v in affection_range):
+        raise ValueError("簽到好感度區間須為 0～1000，最多兩位小數")
+    if coin_range[0] > coin_range[1] or affection_range[0] > affection_range[1]:
+        raise ValueError("簽到獎勵最低值不得大於最高值")
+
+
+def daily_base_reward(user_id: str, date_key: str,
+                      coin_range=(BASE_COIN_MIN, BASE_COIN_MAX),
+                      affection_range=(BASE_AFFECTION_MIN, BASE_AFFECTION_MAX)) -> tuple[int, float]:
     seed_text = f"checkin-reward|{date_key}|{user_id}"
     seed = int.from_bytes(hashlib.sha256(seed_text.encode("utf-8")).digest()[:8], "big")
     rng = random.Random(seed)
-    coins = rng.randint(BASE_COIN_MIN, BASE_COIN_MAX)
-    affection = round(rng.uniform(BASE_AFFECTION_MIN, BASE_AFFECTION_MAX), 2)
+    coins = rng.randint(*coin_range)
+    affection = rng.randint(round(affection_range[0] * 100), round(affection_range[1] * 100)) / 100
     return coins, affection
+
+
+def daily_reward(user_id, date_key, streak_days, boost_active, coin_range, affection_range):
+    base_coins, base_affection = daily_base_reward(user_id, date_key, coin_range, affection_range)
+    steps = streak_days // STREAK_STEP_DAYS
+    bonus_coins = min(steps * STREAK_COIN_BONUS, STREAK_COIN_BONUS_MAX, coin_range[1] - base_coins)
+    bonus_affection = round(min(steps * STREAK_AFFECTION_BONUS,
+        STREAK_AFFECTION_BONUS_MAX, affection_range[1] - base_affection), 2)
+    affection = (base_affection + bonus_affection) * (BOOST_MULTIPLIER if boost_active else 1)
+    return (base_coins, bonus_coins, base_coins + bonus_coins,
+        base_affection, bonus_affection, round(min(affection_range[1], affection), 2))
 
 
 def daily_note(user_id: str, date_key: str, streak_days: int) -> str:

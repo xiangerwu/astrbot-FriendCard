@@ -17,7 +17,7 @@ python -m compileall -q main.py checkin
 uv run --no-project --python 3.12 --with astrbot --with pytest --with pytest-asyncio --with aiohttp-socks==0.12.0 --with Pillow --with lunar-python --with opencc-python-reimplemented==0.1.7 --with aiofiles --with discord.py python -m pytest tests -q
 ```
 
-改動簽到時，確認涵蓋首次簽到、重複簽到、白飯與 Favour Ultra 結算、加持後 0.50 上限、商店購買與失敗處理。改動朋友卡時，檢查 PNG 透明區、三種尺寸與快取命中。改動權限或設定時，確認一般使用者與管理員路徑及 `_conf_schema.json`。
+改動簽到時，確認涵蓋首次簽到、重複簽到、白飯與 Favour Ultra 結算、自訂獎勵區間、加持後設定上限與外部總上限、商店購買與失敗處理。改動朋友卡時，檢查 PNG 透明區、三種尺寸與快取命中。改動權限或設定時，確認一般使用者與管理員路徑及 `_conf_schema.json`。
 
 ## 手動整合驗證
 

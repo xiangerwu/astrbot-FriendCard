@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from .record_store import RecordStoreMixin
 from .schema import SchemaMixin
 from .management_store import ManagementStoreMixin
+from .rules import daily_reward, validate_reward_ranges
 
 
 class CheckinStore(
@@ -19,7 +20,10 @@ class CheckinStore(
     SchemaMixin,
     ManagementStoreMixin,
 ):
-    def __init__(self, data_dir: Path | str, favour_bridge=None, timezone="Asia/Taipei"):
+    def __init__(self, data_dir: Path | str, favour_bridge=None, timezone="Asia/Taipei",
+                 coin_range=(50, 100), affection_range=(0.05, 0.50)):
+        validate_reward_ranges(coin_range, affection_range)
+        self.coin_range, self.affection_range = coin_range, affection_range
         self.timezone = ZoneInfo(timezone)
         self._db_path = Path(data_dir) / "checkin.sqlite3"
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,3 +41,6 @@ class CheckinStore(
 
     def now_iso(self) -> str:
         return datetime.now(self.timezone).isoformat(timespec="seconds")
+
+    def daily_reward(self, user_id, date_key, streak_days, boost_active):
+        return daily_reward(user_id, date_key, streak_days, boost_active, self.coin_range, self.affection_range)

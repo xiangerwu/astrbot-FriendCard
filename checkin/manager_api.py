@@ -14,6 +14,7 @@ from quart import jsonify, request
 from .management_store import integer
 from .greeting import HITOKOTO_CATEGORY_CODES
 from .image_quota import quota_status
+from .rules import validate_reward_ranges
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PLUGIN = "astrbot_plugin_friend_card"
@@ -111,6 +112,9 @@ class ManagerApi:
                     raise ValueError(f"{spec['description']}超出範圍")
                 if key == "checkin_affection_amount" and round(value, 2) != value:
                     raise ValueError("好感度增加量最多兩位小數")
+        rewards = self.settings_data()["values"]["checkin_basic"] | groups.get("checkin_basic", {})
+        validate_reward_ranges((rewards["checkin_rice_min"], rewards["checkin_rice_max"]),
+            (rewards["checkin_affection_min"], rewards["checkin_affection_max"]))
         manager = self.plugin.context._star_manager
         metadata = self.plugin.context.get_registered_star(PLUGIN)
         if manager is None or metadata is None or getattr(metadata, "name", None) != PLUGIN:

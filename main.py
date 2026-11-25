@@ -23,11 +23,11 @@ from .checkin.network import normalize_proxy_url
 from .checkin.shop import CheckinShopMixin
 from .checkin.migration import copy_legacy_database, snapshot_digest
 from .checkin.manager_api import ManagerApi
-from .checkin.discord_shop import handle_shop, handle_shop_button
+from .checkin.discord_shop import open_shop, handle_shop_button
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.5.2"
+PLUGIN_VERSION = "v0.7.4"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 
@@ -70,7 +70,9 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
                 self._cfg_str("checkin_affection_plugin", "Favour Ultra"),
             )
             zone = self._cfg_str("checkin_shop_timezone", "Asia/Taipei")
-            self.checkin_store = await asyncio.to_thread(CheckinStore, self.data_dir, bridge, zone)
+            self.checkin_store = await asyncio.to_thread(CheckinStore, self.data_dir, bridge, zone,
+                (self._cfg_get("checkin_rice_min", 50), self._cfg_get("checkin_rice_max", 100)),
+                (self._cfg_get("checkin_affection_min", 0.05), self._cfg_get("checkin_affection_max", 0.50)))
             self.image_quota = ImageQuotaLink(self.context, self.checkin_store,
                 self._cfg_str("checkin_shop_timezone", "Asia/Taipei"))
             self.image_quota.install()
@@ -124,11 +126,10 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
 
     @filter.command("商店", alias={"簽到商店", "签到商店"})
     @favour_context
-    async def cmd_friend_shop(self, event: AstrMessageEvent, product: str = "", quantity: str = ""):
-        """查看 Embed 商店；好感／生圖 [張數] 用白飯購買。"""
+    async def cmd_friend_shop(self, event: AstrMessageEvent):
+        """開啟僅本人可見的商店，使用按鈕購買。"""
         try:
-            # The response stage drops pure Embeds; send before stopping the pipeline.
-            await event.send(await handle_shop(self, event, product, quantity))
+            await open_shop(self, event)
         finally:
             event.stop_event()
 

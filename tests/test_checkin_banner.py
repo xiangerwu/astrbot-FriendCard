@@ -32,13 +32,13 @@ async def test_fixed_banner_restores_old_checkin_without_online_fetch():
     await plugin._render_checkin_card(SimpleNamespace(), profile=_profile(), record=_record(), background=background, bot_name="小鯨魚")
     args = plugin.html_render.await_args
     assert args.kwargs["options"]["full_page"] is True
-    assert args.kwargs["options"]["viewport"] == {"width": 2500, "height": 945}
+    assert args.kwargs["options"]["viewport"] == {"width": 1800, "height": 945}
     assert args.args[1]["artwork_url"] == ""
     assert "data:image/png;base64," in args.args[0]
     assert 'lang="zh-Hant"' in args.args[0]
     assert "__CHECKIN_CARD_FONT_DATA__" not in args.args[0]
-    assert (CHECKIN_CARD_WIDTH, CHECKIN_CARD_HEIGHT) == (2500, 945)
-    assert [tier.expected_size for tier in CHECKIN_RENDER_TIERS.values()] == [(2500, 945), (3250, 1228), (4500, 1701)]
+    assert (CHECKIN_CARD_WIDTH, CHECKIN_CARD_HEIGHT) == (1800, 945)
+    assert [tier.expected_size for tier in CHECKIN_RENDER_TIERS.values()] == [(1800, 945), (2340, 1228), (3240, 1701)]
 
 
 @pytest.mark.parametrize("field", ["author", "user"])
@@ -59,21 +59,24 @@ def test_discord_avatar_and_default_slot(field):
 
 
 @pytest.mark.asyncio
-async def test_discord_card_is_only_regular_image(tmp_path):
+async def test_discord_card_uses_embed_main_image(tmp_path):
     from astrbot_plugin_friend_card.checkin.card import checkin_card_components
     from astrbot.api.event import MessageChain
     from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
     path = tmp_path / "card.png"
     from PIL import Image
-    Image.new("RGBA", (2500, 945)).save(path)
+    Image.new("RGBA", (1800, 945)).save(path)
     event = SimpleNamespace(get_platform_name=lambda: "discord")
     components = checkin_card_components(event, str(path))
     parser = object.__new__(DiscordPlatformEvent)
     content, files, view, embeds, reference = await parser._parse_to_discord(MessageChain(chain=components))
     try:
         assert not content and view is None and reference is None
-        assert len(files) == 1 and not embeds
-        assert files[0].filename.endswith(".png")
+        assert len(files) == 1 and len(embeds) == 1
+        assert files[0].filename == "friend-card.png"
+        assert embeds[0].image.url == "attachment://" + files[0].filename
+        assert "thumbnail" not in embeds[0].to_dict()
+        assert files[0].fp.read() == path.read_bytes()
     finally:
         for file in files:
             file.close()

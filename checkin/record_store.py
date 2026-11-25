@@ -9,11 +9,6 @@ import sqlite3
 from .models import (
     BOOST_MULTIPLIER,
     BOOST_PRODUCTS,
-    STREAK_AFFECTION_BONUS,
-    STREAK_AFFECTION_BONUS_MAX,
-    STREAK_COIN_BONUS,
-    STREAK_COIN_BONUS_MAX,
-    STREAK_STEP_DAYS,
     BoostPurchaseResult,
     CheckinProfile,
     CheckinRecord,
@@ -21,7 +16,6 @@ from .models import (
     CoinSpendResult,
 )
 from .rules import (
-    daily_base_reward as _daily_base_reward,
     daily_note as _daily_note,
     is_boost_active,
     parse_date as _parse_date,
@@ -478,27 +472,11 @@ class RecordStoreMixin:
                     streak_days = 1
 
                 total_days = profile.total_days + 1
-                base_coins, base_affection = _daily_base_reward(user_id, date_key)
-                streak_steps = streak_days // STREAK_STEP_DAYS
-                bonus_coins = min(
-                    streak_steps * STREAK_COIN_BONUS, STREAK_COIN_BONUS_MAX
-                )
-                bonus_affection = min(
-                    streak_steps * STREAK_AFFECTION_BONUS,
-                    STREAK_AFFECTION_BONUS_MAX,
-                    max(0.0, round(0.5 - base_affection, 2)),
-                )
                 boost_active = is_boost_active(profile, date_key)
-                affection_reward = round(base_affection + bonus_affection, 2)
-                if boost_active:
-                    affection_reward = round(affection_reward * BOOST_MULTIPLIER, 2)
-                affection_reward = min(0.5, affection_reward)
-                coins_reward = base_coins + bonus_coins
+                base_coins, bonus_coins, coins_reward, base_affection, bonus_affection, affection_reward = self.daily_reward(user_id, date_key, streak_days, boost_active)
                 new_coins = profile.coins + coins_reward
                 new_affection = round(profile.affection + affection_reward, 2)
                 if self.favour_bridge:
-                    from .favour_bridge import favour_reward
-                    base_affection, bonus_affection, affection_reward = favour_reward(user_id, date_key, bonus_affection, boost_active)
                     new_affection, affection_reward = self.favour_bridge.grant(conn, user_id, affection_reward, now)
                 note = _daily_note(user_id, date_key, streak_days)
 

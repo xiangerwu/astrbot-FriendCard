@@ -1,7 +1,7 @@
 @font-face{font-family:BannerTC;src:url("data:font/woff2;base64,__CHECKIN_CARD_FONT_DATA__") format("woff2");font-display:block;font-weight:700}
 *{box-sizing:border-box}
-html,body{background:transparent;margin:0;width:2500px;height:945px;overflow:hidden;font-family:BannerTC,sans-serif;color:#244b65}
-.banner{transform:scale(1.875);transform-origin:top left;position:relative;width:800px;height:504px;overflow:hidden;background:#eef8ff;border:2px solid #a4c7da;border-radius:30px}
+html,body{background:transparent;margin:0;width:1800px;height:945px;overflow:hidden;font-family:BannerTC,sans-serif;color:#244b65}
+.banner{transform:scale(1.875);transform-origin:top left;position:relative;left:150px;width:800px;height:504px;overflow:hidden;background:#eef8ff;border:2px solid #a4c7da;border-radius:30px}
 .ocean,.veil{position:absolute;width:100%;height:100%;inset:0}
 .ocean{object-fit:cover;object-position:right center}
 .veil{background:linear-gradient(90deg,rgba(255,255,255,.82),rgba(244,251,255,.45))}

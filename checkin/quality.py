@@ -23,19 +23,19 @@ CHECKIN_RENDER_TIERS: dict[str, CheckinRenderTier] = {
         name=CHECKIN_RENDER_TIER_ECONOMY,
         background_quality="medium",
         scale_level=None,
-        expected_size=(2500, 945),
+        expected_size=(1800, 945),
     ),
     CHECKIN_RENDER_TIER_CLEAR: CheckinRenderTier(
         name=CHECKIN_RENDER_TIER_CLEAR,
         background_quality="large",
         scale_level="high",
-        expected_size=(3250, 1228),
+        expected_size=(2340, 1228),
     ),
     CHECKIN_RENDER_TIER_ULTIMATE: CheckinRenderTier(
         name=CHECKIN_RENDER_TIER_ULTIMATE,
         background_quality="large",
         scale_level="ultra",
-        expected_size=(4500, 1701),
+        expected_size=(3240, 1701),
     ),
 }
 

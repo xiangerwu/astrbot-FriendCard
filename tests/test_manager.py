@@ -95,14 +95,18 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
     assert (await response.get_json())["members"][0]["username"] == "<script>朋友</script>"
     invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": -1}}})
     assert invalid.status_code == 400 and not getattr(config, "saved", False)
+    for fields in ({"checkin_rice_min": 101}, {"checkin_affection_max": 0.01}, {"checkin_affection_min": 0.123}, {"checkin_rice_max": -1}):
+        invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_basic": fields}})
+        assert invalid.status_code == 400 and not getattr(config, "saved", False)
     for zone in ("Invalid/Zone", "", "../UTC"):
         invalid = await client.post(prefix + "/settings/update", json={"groups": {"general": {"checkin_shop_timezone": zone}}})
         assert invalid.status_code == 400 and not getattr(config, "saved", False)
     settings = await (await client.get(prefix + "/settings")).get_json()
     assert settings["values"]["general"]["checkin_shop_timezone"] == "Asia/Taipei"
-    valid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": 150}, "general": {"checkin_shop_timezone": "Asia/Taipei"}}})
+    valid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": 150}, "general": {"checkin_shop_timezone": "Asia/Taipei"}, "checkin_basic": {"checkin_rice_min": 77, "checkin_rice_max": 77, "checkin_affection_min": 1.23, "checkin_affection_max": 1.23}}})
     assert valid.status_code == 200 and config["checkin_shop"]["checkin_affection_price"] == 150
     assert config["general"]["checkin_shop_timezone"] == "Asia/Taipei"
+    assert config["checkin_basic"]["checkin_affection_max"] == 1.23
     context._star_manager.reload.assert_awaited_once_with(PLUGIN)
     assert (await client.post(prefix + "/rice/update", json={"user_id": "123", "delta": "10", "request_id": "invalid-delta"})).status_code == 400
     invalid_file = FileStorage(stream=BytesIO(b"not image"), filename="bad.png", content_type="image/png")

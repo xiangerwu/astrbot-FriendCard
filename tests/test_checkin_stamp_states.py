@@ -43,9 +43,9 @@ async def test_failed_write_card_has_no_invented_balance_and_falls_back_to_text(
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {}
     path = tmp_path / "failure.png"
-    Image.new("RGBA", (2500, 945), (255, 255, 255, 0)).save(path)
+    Image.new("RGBA", (1800, 945), (255, 255, 255, 0)).save(path)
     plugin._render_checkin_card = AsyncMock(return_value=str(path))
-    event = SimpleNamespace(get_sender_name=lambda: "測試朋友", chain_result=lambda chain: chain, plain_result=lambda text: text)
+    event = SimpleNamespace(get_platform_name=lambda: "aiocqhttp", get_sender_name=lambda: "測試朋友", chain_result=lambda chain: chain, plain_result=lambda text: text)
     result = await plugin._checkin_failure_result(event)
     assert len(result) == 1
     data = plugin._render_checkin_card.await_args.kwargs["prepared_data"]
@@ -65,7 +65,7 @@ async def test_status_card_reads_current_totals_without_checking_in(tmp_path, si
     clock_store = CheckinStore(tmp_path / "clock")
     profile = replace(_profile(), last_checkin_date=clock_store.today_key() if signed else "")
     plugin.checkin_store = SimpleNamespace(
-        favour_bridge=None, today_key=clock_store.today_key, now_iso=clock_store.now_iso,
+        favour_bridge=None, today_key=clock_store.today_key, now_iso=clock_store.now_iso, daily_reward=clock_store.daily_reward,
         get_profile=AsyncMock(return_value=profile),
         get_user_preference=AsyncMock(return_value=SimpleNamespace(current_theme_id="default")),
         get_today_record=AsyncMock(return_value=_record() if signed else None),
@@ -73,10 +73,10 @@ async def test_status_card_reads_current_totals_without_checking_in(tmp_path, si
     )
     plugin._prepare_checkin_background = AsyncMock(return_value=CardBackground(mode="custom"))
     path = tmp_path / "status.png"
-    Image.new("RGBA", (2500, 945)).save(path)
+    Image.new("RGBA", (1800, 945)).save(path)
     plugin._render_checkin_card_with_fallback = AsyncMock(return_value=(path, "省流量"))
     state = {}
-    event = SimpleNamespace(get_sender_id=lambda: profile.user_id, get_sender_name=lambda: "朋友", set_extra=state.__setitem__, chain_result=lambda value: value, send=AsyncMock())
+    event = SimpleNamespace(get_platform_name=lambda: "discord", get_sender_id=lambda: profile.user_id, get_sender_name=lambda: "朋友", set_extra=state.__setitem__, chain_result=lambda value: value, send=AsyncMock())
     assert [item async for item in plugin._handle_checkin_status(event)] == []
     plugin.checkin_store.checkin.assert_not_awaited()
     event.send.assert_awaited_once()

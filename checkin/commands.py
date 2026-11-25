@@ -20,11 +20,6 @@ from astrbot.api.event import AstrMessageEvent
 from .card import checkin_card_components
 from .models import (
     BOOST_MULTIPLIER,
-    STREAK_AFFECTION_BONUS,
-    STREAK_AFFECTION_BONUS_MAX,
-    STREAK_COIN_BONUS,
-    STREAK_COIN_BONUS_MAX,
-    STREAK_STEP_DAYS,
     CheckinProfile,
     CheckinRecord,
     CheckinResult,
@@ -32,7 +27,6 @@ from .models import (
 from .rules import (
     affection_level,
     boost_status_text,
-    daily_base_reward,
     daily_note,
     is_boost_active,
     parse_date,
@@ -151,9 +145,8 @@ class CheckinCommandMixin:
             if "card_path" in locals():
                 cleanup(str(card_path))
 
-    @staticmethod
     def _build_checkin_preview_record(
-        *,
+        self, *,
         profile: CheckinProfile,
         date_key: str,
         now: str,
@@ -167,22 +160,11 @@ class CheckinCommandMixin:
             if previous_date == today - timedelta(days=1)
             else 1
         )
-        base_coins, base_affection = daily_base_reward(profile.user_id, date_key)
-        streak_steps = streak_days // STREAK_STEP_DAYS
-        bonus_coins = min(streak_steps * STREAK_COIN_BONUS, STREAK_COIN_BONUS_MAX)
-        bonus_affection = min(
-            streak_steps * STREAK_AFFECTION_BONUS,
-            STREAK_AFFECTION_BONUS_MAX,
-        )
         boost_active = is_boost_active(profile, date_key)
-        affection_reward = round(base_affection + bonus_affection, 2)
-        if boost_active:
-            affection_reward = round(affection_reward * BOOST_MULTIPLIER, 2)
-        from .favour_bridge import favour_reward
-        linked_reward = favour_reward(profile.user_id, date_key, bonus_affection, boost_active)
-        if linked_reward is not None:
-            base_affection, bonus_affection, affection_reward = linked_reward
-        coins_reward = base_coins + bonus_coins
+        base_coins, bonus_coins, coins_reward, base_affection, bonus_affection, affection_reward = self.checkin_store.daily_reward(profile.user_id, date_key, streak_days, boost_active)
+        if self.checkin_store.favour_bridge:
+            maximum = self.checkin_store.favour_bridge.plugin().max_favour_value
+            affection_reward = round(max(0, min(affection_reward, maximum - profile.affection)), 2)
         return CheckinRecord(
             date_key=date_key,
             user_id=profile.user_id,

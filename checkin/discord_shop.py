@@ -27,6 +27,32 @@ def shop_embed(title, description, fields=(), *, error=False):
                         fields=list(fields), footer="小鯨魚朋友卡 · 白飯小舖")
 
 
+async def open_shop(plugin, event):
+    if event.get_platform_name() != "discord":
+        await event.send(event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。")))
+        return
+    if event.is_slash_command():
+        interaction = event.message_obj.raw_message
+        # AstrBot defers slash commands publicly. Consume that first response
+        # without personal data, remove it, then create a new ephemeral followup.
+        await interaction.followup.send(content="正在開啟私人商店…", wait=True)
+        await interaction.delete_original_response()
+        result = await handle_shop(plugin, event, "", "")
+        await send_private_page(interaction, result.chain)
+    else:
+        # Plain messages have no interaction token; this launcher contains no balance.
+        await event.send(event.chain_result([ActionRow(buttons=[Button(
+            id="friend_card.shop", label="開啟私人商店", style=Button.Style.PRIMARY,
+            action=Button.CallbackAction(data={"uid": str(event.get_sender_id()), "page": 0, "action": "open"}))])]))
+
+
+async def send_private_page(interaction, chain):
+    kwargs = {"embed": chain[0].to_discord_embed(), "ephemeral": True}
+    if len(chain) > 1:
+        kwargs["view"] = action_rows_to_discord_view(chain[1:])
+    await interaction.followup.send(**kwargs)
+
+
 async def handle_shop(plugin, event, product, quantity):
     if event.get_platform_name() != "discord":
         return event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。"))
@@ -42,12 +68,12 @@ async def handle_shop(plugin, event, product, quantity):
         order = dict(user_id=uid, request_id=f"shop:{event.get_platform_name()}:{uid}:{message_id}")
         if product == "好感":
             if quantity:
-                raise ValueError("好感度每次購買一份，請使用 /商店 好感")
+                raise ValueError("好感度每次購買一份，請使用商店購買按鈕")
             if not plugin._cfg_bool("checkin_affection_product_enabled", False):
                 raise ValueError("好感度商品尚未上架")
             result = await plugin.checkin_store.balance_operation(**order, kind="affection",
-                price=plugin._cfg_int("checkin_affection_price", 100, 1, 1_000_000),
-                amount=plugin._cfg_float("checkin_affection_amount", 0.1, 0.01, 1000))
+                price=plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000),
+                amount=plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000))
             detail = f"好感度 **+{result['affection_added']:.2f}**\n目前好感度：**{result['affection']:.2f}**"
         elif product in ("生圖", "生图"):
             if not plugin._cfg_bool("checkin_omnidraw_link_enabled", False):
@@ -62,7 +88,7 @@ async def handle_shop(plugin, event, product, quantity):
             zone = plugin._cfg_str("checkin_shop_timezone", "Asia/Taipei")
             detail = f"生圖額度 **+{result['quota_added']} 張**\n有效日期：**{result['quota_date']}**（{zone}，當日午夜到期）"
         else:
-            raise ValueError("可購買「好感」或「生圖」；使用 /商店 查看商品")
+            raise ValueError("請使用商店內的購買按鈕")
         title = "這筆訂單已完成" if result["duplicate"] else "購買完成"
         embed = shop_embed(title, f"{detail}\n白飯餘額：**{result['coins']}**" + ("\n同一則訊息不會重複扣款。" if result["duplicate"] else ""))
     except ValueError as exc:
@@ -81,8 +107,8 @@ async def shop_page(plugin, event, page):
     enabled = False
     offer = None
     if page == 0:
-        price = plugin._cfg_int("checkin_affection_price", 100, 1, 1_000_000)
-        amount = plugin._cfg_float("checkin_affection_amount", 0.1, 0.01, 1000)
+        price = plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000)
+        amount = plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000)
         enabled = plugin._cfg_bool("checkin_affection_product_enabled", False)
         detail = f"售價　**{price} 白飯／份**\n內容　好感度 **+{amount:.2f}**"
         label = f"購買一份 · {price} 白飯"
@@ -104,7 +130,7 @@ async def shop_page(plugin, event, page):
     embed = shop_embed("🐳 小鯨魚白飯小舖", f"🍚 白飯餘額　**{rice}**\n選擇下方分類，點擊購買即可結帳。", [
         {"name": names[page], "value": detail, "inline": False},
     ])
-    embed.footer = f"小鯨魚朋友卡 · {page + 1}/3 · 僅限本人操作"
+    embed.footer = f"小鯨魚朋友卡 · {page + 1}/3 · 僅本人可見"
     rows = [ActionRow(buttons=[Button(id="friend_card.shop", label=name,
         style=Button.Style.PRIMARY if index == page else Button.Style.DEFAULT,
         action=Button.CallbackAction(data={"uid": uid, "page": index, "action": "page"}))
@@ -126,8 +152,16 @@ async def handle_shop_button(plugin, event):
         return
     page = data.get("page")
     action = data.get("action")
-    if type(page) is not int or page not in (0, 1, 2) or action not in ("page", "buy"):
+    if type(page) is not int or page not in (0, 1, 2) or action not in ("open", "page", "buy"):
         await interaction.followup.send("商店按鈕資料無效，請重新開啟 /商店。", ephemeral=True)
+        return
+    if action == "open":
+        result = await handle_shop(plugin, event, "", "")
+        await send_private_page(interaction, result.chain)
+        return
+    if not interaction.message.flags.ephemeral:
+        # Old public storefronts must never refresh balances or accept purchases.
+        await interaction.followup.send("這是舊版公開商店，請重新使用 /商店 開啟私人頁面。", ephemeral=True)
         return
     current = await shop_page(plugin, event, page)
     if action == "buy":

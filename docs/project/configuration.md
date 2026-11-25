@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `checkin_enabled` | bool | `true` | 啟用簽到與狀態指令。 |
 | `checkin_bot_name` | string | `小鯨魚` | 朋友卡顯示的角色名稱。 |
-| `checkin_card_quality_tier` | enum | `省流量` | `省流量` 輸出 2500×945；`清晰` 輸出 3250×1228；`极致` 輸出 4500×1701。三檔使用同一版型並縮放。 |
+| `checkin_card_quality_tier` | enum | `省流量` | `省流量` 輸出 1800×945；`清晰` 輸出 2340×1228；`极致` 輸出 3240×1701。三檔使用同一版型並縮放。 |
 | `checkin_avatar_enabled` | bool | `true` | 嘗試下載並顯示使用者頭像；失敗時使用內建佔位圖。 |
 | `checkin_greeting_mode` | enum | `local` | 可選 `local`、`hitokoto`、`ai`；遠端或模型失敗後回退本地文案。 |
 | `checkin_hitokoto_categories` | list | `["全部"]` | 一言 API 可使用的繁體分類；既有簡體值仍對應相同 API 分類。 |
@@ -18,7 +18,7 @@
 | `checkin_ai_greeting_timeout` | float | `8.0` | 模型問候逾時，範圍 1–30 秒。 |
 | `checkin_custom_background` | string | 空 | 可選的本機背景路徑；留空使用隨插件提供的橫幅。 |
 
-朋友卡畫布由左側 1500×945 卡片與右側 1000 px 透明留白組成，省流量尺寸為 2500×945。清晰與 `极致` 依同一模板放大；圓角外保持透明。
+朋友卡本體為 1500×945，左右各有 150 px 透明留白，完整畫布 1800×945，省流量尺寸為 1800×945。清晰與 `极致` 依同一模板放大；圓角外保持透明。
 
 ## 商店設定（`checkin_shop`）
 
@@ -34,10 +34,10 @@
 | --- | --- | --- | --- |
 | `checkin_omnidraw_link_enabled` | bool | `false` | 開放通用生圖個人額度購買；保留舊鍵名。 |
 | `checkin_omnidraw_quota_cost` | int | `75` | 每張生圖額度價格，單位為白飯，範圍 0–300；0 表示免費。 |
-| `checkin_omnidraw_quota_default` | int | `1` | 商店未指定張數時的購買數量，範圍 1–50。 |
+| `checkin_omnidraw_quota_default` | int | `1` | 保留舊設定鍵，範圍 1–50；目前按鈕每次購買一張。 |
 | `checkin_omnidraw_quota_daily_max` | int | `10` | 每日商店購買上限，範圍 0–30；0 表示不限。 |
 
-連動預設關閉；開啟後 Discord `/商店 生圖 [張數]` 可購買當日個人額度。必須有相容的通用生圖及個人額度補丁。額度與扣款共用交易，保留原生使用量及限制規則；不會自動發圖。
+連動預設關閉；開啟後 Discord 私人商店的生圖按鈕可購買當日個人額度。必須有相容的通用生圖及個人額度補丁。額度與扣款共用交易，保留原生使用量及限制規則；不會自動發圖。
 
 ## 執行參數（`runtime`）
 
@@ -52,20 +52,24 @@
 
 ## 好感度來源
 
-`checkin_affection_source` 可選「自己」或「搭配其他插件」，預設後者。`checkin_affection_plugin` 目前支援 Favour Ultra。獨立模式以本機 affection 欄位為準；搭配模式讀寫外部主資料。兩者餘額分開，切換不會自動同步。兩種模式每日增量均為 0.05–0.50，加持後仍以 0.50 為上限。
+`checkin_affection_source` 可選「自己」或「搭配其他插件」，預設後者。`checkin_affection_plugin` 目前支援 Favour Ultra。獨立模式以本機 affection 欄位為準；搭配模式讀寫外部主資料。兩者餘額分開，切換不會自動同步。兩種模式共用簽到區間；加持後仍受設定最高值限制。
 
 ## 管理頁與好感度商品
 
 `pages/dashboard` 是 AstrBot 內嵌朋友卡管理頁。設定保存會驗證 schema 並只重載本插件。
 
 - `checkin_affection_product_enabled`：上架開關，預設 false。
-- `checkin_affection_price`：每份白飯價格，預設 100，範圍 1–1,000,000。
-- `checkin_affection_amount`：每份好感度，預設 0.10，範圍 0.01–1000、兩位小數。
+- `checkin_affection_price`：每份白飯價格，預設 200，範圍 1–1,000,000。
+- `checkin_affection_amount`：每份好感度，預設 1.00，範圍 0.01–1000、兩位小數。
 
 購買使用當前好感度來源，扣款、加分、交易紀錄一起結算；Favour 上限容納不下整份商品時整筆回滾。背景商品目前僅草稿，上傳與價格均不會自動啟用販售。
 
-Discord Embed 商店已開放好感度及生圖額度指令購買；舊主題指令與背景販售仍未開放。
+Discord Embed 商店已開放好感度及生圖額度私人按鈕購買；舊主題指令與背景販售仍未開放。
 
 ## 通用時區
 
 `general.checkin_shop_timezone` 為 IANA 時區字串，預設 `Asia/Taipei`；管理頁通用設定可修改，無效時區會拒絕儲存。連動中的通用生圖基本額度、加購額度及商店每日購買上限共用該時區的午夜。朋友卡卸載時還原通用生圖原日期函式。變更立即生效，不搬移舊交易日期，建議當日交易前設定。簽到、簽到狀態與卡片快取日期也使用此時區。
+
+## 簽到隨機區間
+
+`checkin_basic` 中的 `checkin_rice_min`／`checkin_rice_max` 預設 50／100，接受 0～1,000,000 的整數；`checkin_affection_min`／`checkin_affection_max` 預設 0.05／0.50，接受 0～1000、最多兩位小數。最低值不得大於最高值；相等表示固定獎勵。連續簽到與加持不突破區間上限。Favour 總好感度上限仍生效，卡片顯示實際入帳量。修改不重算已簽到的紀錄，商店另維持 200 白飯換 +1 好感度。
