@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>小鯨魚朋友卡 · 管理中心</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header><div class="brand"><span class="mark" aria-hidden="true">鯨</span><div><p class="eyebrow">FRIEND CARD</p><h1>小鯨魚朋友卡</h1></div></div><button id="refresh" type="button">重新整理</button></header>
+  <main>
+    <section class="intro"><div><p class="eyebrow">朋友們的小小日常</p><h2>把每一次相遇，好好收起來。</h2><p>簽到、白飯與好感度，在這裡一起管理。</p></div><span class="pill" id="sourceBadge">正在連接 AstrBot…</span></section>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <nav aria-label="管理分頁">
+      <button data-tab="overview" aria-selected="true">總覽</button><button data-tab="members" aria-selected="false">成員白飯</button><button data-tab="records" aria-selected="false">簽到紀錄</button><button data-tab="settings" aria-selected="false">簽到與好感度</button><button data-tab="shop" aria-selected="false">商店</button>
+    </nav>
+    <section id="overview" class="panel">
+      <div class="stats"><article><span>朋友總數</span><strong id="memberCount">—</strong><small>已有簽到資料的成員</small></article><article><span>今天簽到</span><strong id="todayCount">—</strong><small>依插件每日結算日期</small></article></div>
+      <div class="columns"><article class="card"><span class="eyebrow">現在的設定</span><h3>好感度來源</h3><p id="sourceText">讀取中…</p><p class="muted">「自己」與外部插件的餘額分開保存。切換來源不會自動搬移或同步數值。</p><button data-go="settings">前往設定 →</button></article><article class="card"><span class="eyebrow">資料保管</span><h3>先備份，心裡更踏實。</h3><p class="muted">匯出簽到資料、白飯與管理紀錄。背景圖片保留在插件資料目錄；Favour 主資料由 Favour 管理。</p><button id="export">下載資料備份</button></article></div>
+      <article class="card"><h3>最近的白飯與購買紀錄</h3><label>排序<select id="operationSort"><option value="created_at:desc">時間：新到舊</option><option value="created_at:asc">時間：舊到新</option><option value="rice_delta:desc">白飯變化：高到低</option><option value="rice_delta:asc">白飯變化：低到高</option><option value="user_id:asc">使用者 ID</option></select></label><div class="table-scroll"><table><thead><tr><th>時間</th><th>使用者 ID</th><th>操作</th><th>白飯變化</th><th>好感度變化</th></tr></thead><tbody id="operationsBody"></tbody></table></div><p class="muted">顯示最近 100 筆。</p></article>
+    </section>
+    <section id="members" class="panel" hidden>
+      <article class="card"><div class="section-heading"><div><h3>成員白飯</h3><p class="muted">增加或扣除白飯，不會改變簽到次數與好感度。</p></div><label>排序<select id="memberSort"><option value="coins:desc">白飯：高到低</option><option value="coins:asc">白飯：低到高</option><option value="username:asc">暱稱</option><option value="last_checkin_date:desc">最後簽到</option></select></label><label>搜尋成員<input id="memberSearch" type="search" placeholder="暱稱或使用者 ID"></label></div><div class="table-scroll"><table><thead><tr><th>成員</th><th>白飯</th><th>累積／連續</th><th>最後簽到</th><th>管理</th></tr></thead><tbody id="membersBody"></tbody></table></div></article>
+    </section>
+    <section id="records" class="panel" hidden><article class="card"><div class="section-heading"><div><h3>簽到紀錄</h3><p class="muted">最近 200 筆。歷史好感度獎勵是當日紀錄，不代表現在的總額。</p></div><label>排序<select id="recordSort"><option value="date_key:desc">日期：新到舊</option><option value="date_key:asc">日期：舊到新</option><option value="coins_reward:desc">白飯獎勵：高到低</option><option value="coins_reward:asc">白飯獎勵：低到高</option></select></label><label>搜尋<input id="recordSearch" type="search" placeholder="日期、暱稱或 ID"></label></div><div class="table-scroll"><table><thead><tr><th>日期</th><th>成員</th><th>白飯獎勵</th><th>當日好感度</th></tr></thead><tbody id="recordsBody"></tbody></table></div></article></section>
+    <section id="settings" class="panel" hidden><form id="settingsForm" class="card"><div class="section-heading"><div><h3>簽到與好感度</h3><p class="muted">儲存後只重載朋友卡插件，新的設定隨即生效。</p></div><button class="primary" type="submit">儲存並套用</button></div><div id="basicFields" class="fields"></div></form></section>
+    <section id="shop" class="panel" hidden>
+      <form id="shopForm" class="card"><div class="section-heading"><div><span class="eyebrow">白飯換好感度</span><h3>商品設定</h3><p class="muted">保留商品設定；文字商店與購買指令已撤下，待 Discord Embed 商店完成後開放。</p></div><button class="primary" type="submit">儲存商店設定</button></div><div class="hint">每日簽到仍維持 0.05～0.50。商品是額外購買；扣白飯與增加好感度一起完成，失敗會回滾。</div><p id="quotaStatus" role="status"></p><div id="shopFields" class="fields"></div></form>
+      <article class="card"><div class="section-heading"><div><span class="eyebrow">背景商品 · 草稿</span><h3>先收藏，下次再上架。</h3><p class="muted">可上傳背景並保存名稱、價格。購買與換背景功能尚未開放，不會出現在可購買清單。</p></div><span class="pill">尚未開放販售</span></div><form id="uploadForm" class="upload-row"><label>背景圖片<input id="backgroundFile" type="file" accept="image/png,image/jpeg,image/webp" required></label><button type="submit">上傳為草稿</button></form><p class="muted">PNG、JPEG、WebP；單張最多 5 MB、2000 萬像素。</p><div id="drafts" class="drafts"></div></article>
+
+    </section>
+  </main>
+  <dialog id="riceDialog"><form id="riceForm"><h3>調整白飯</h3><p id="riceIdentity"></p><label>調整量<input id="riceDelta" type="number" min="-1000000" max="1000000" step="1" required placeholder="例如 50 或 -20"></label><p class="muted">正數增加、負數扣除。餘額不足時不會扣款。</p><p id="riceError" role="alert"></p><div class="actions"><button id="cancelRice" type="button">取消</button><button class="primary" type="submit">確認調整</button></div></form></dialog>
+  <footer>朋友卡管理 · 直接使用 AstrBot 的登入與插件頁面連線</footer>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

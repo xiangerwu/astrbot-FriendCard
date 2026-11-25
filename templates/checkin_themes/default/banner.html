@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><style>/*__CHECKIN_CARD_CSS__*/</style></head>
+<body><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><filter id="stamp-ink" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="2" seed="17" result="grain"/><feColorMatrix in="grain" type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 4 0 0 0 -1.0" result="ink-mask"/><feDisplacementMap in="SourceGraphic" in2="grain" scale="0.8" xChannelSelector="R" yChannelSelector="G" result="rough-ink"/><feComposite in="rough-ink" in2="ink-mask" operator="in"/></filter></defs></svg><main class="banner" aria-label="簽到朋友卡">
+<img class="ocean" src="{{ artwork_url or 'data:image/png;base64,__CHECKIN_BANNER_BACKGROUND__' }}" alt="">
+<div class="veil"></div>
+<div class="card-brand"><strong>小鯨魚朋友卡</strong><span>FRIEND CARD</span></div>
+<span class="date">{{ date_label }}</span>
+<div class="avatar">{% if avatar_url %}<img src="{{ avatar_url }}" alt="使用者頭像">{% else %}<svg viewBox="0 0 40 40" aria-label="預設頭像"><circle cx="20" cy="14" r="7"/><path d="M7 36v-4a13 13 0 0 1 26 0v4z"/></svg>{% endif %}</div>
+<section class="details">
+<header><strong class="username">{{ username }}</strong></header>
+<div class="stats"><div class="stat"><span>累積天數</span><strong>{{ total_days }} <small>天</small></strong><small>連續 {{ streak_days }} 天</small></div><div class="stat"><span>白飯</span><strong>{% if checkin_state in ['signed', 'duplicate'] %}+{% endif %}{{ coins_reward }}</strong><small>總共 {{ coins_total }}</small></div></div>
+<div class="affection"><div><span class="affection-heading">好感 <strong class="level">{{ affection_level_label }}</strong></span><small class="relationship">{{ affection_level }}</small></div><div class="track" role="progressbar" aria-valuenow="{{ affection_progress }}" aria-valuemin="0" aria-valuemax="100"><i style="width:{{ affection_progress }}%"></i></div></div>
+</section>
+<section class="greeting"><span>今日問候</span><p>{{ greeting }}</p></section>
+<section class="result {{ checkin_state }}">{% if checkin_stamp %}<strong>{{ checkin_stamp }}</strong>{% endif %}{% if checkin_state in ['signed', 'duplicate'] %}<span>今日好感 +{{ affection_reward_label }}</span>{% elif checkin_state == 'failed' %}<span>請稍後再試</span>{% endif %}</section>
+</main></body></html>

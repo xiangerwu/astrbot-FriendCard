@@ -1,0 +1,79 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from dataclasses import replace
+
+import pytest
+
+from test_checkin_card import _profile, _record
+from astrbot_plugin_friend_card.main import FriendCardPlugin
+from astrbot_plugin_friend_card.checkin.card import CHECKIN_CARD_HEIGHT, CHECKIN_CARD_WIDTH
+from astrbot_plugin_friend_card.checkin.quality import CHECKIN_RENDER_TIERS
+
+
+@pytest.mark.parametrize("score,level,progress", [(63.0, "LV.63", 0), (63.25, "LV.63", 25), (63.99, "LV.63", 99), (64.0, "LV.64", 0), (-0.25, "LV.-1", 75)])
+def test_member_level_uses_fractional_progress(score, level, progress):
+    from astrbot_plugin_friend_card.checkin.card import build_checkin_card_data
+    data = build_checkin_card_data(profile=_profile(), record=replace(_record(), total_affection_after=score), bot_name="小鯨魚")
+    assert data["affection_level_label"] == level
+    assert data["affection_progress"] == progress
+
+
+@pytest.mark.asyncio
+async def test_fixed_banner_restores_old_checkin_without_online_fetch():
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_background_mode": "custom", "checkin_custom_background": "", "checkin_avatar_enabled": False}
+    plugin.html_render = AsyncMock(return_value="banner.jpg")
+    background = await plugin._restore_checkin_background(SimpleNamespace(), _record())
+    assert background.mode == "fallback"
+    assert background.illust_id == ""
+    assert not background.image_path
+    selected = await plugin._prepare_checkin_background(SimpleNamespace(), _record())
+    assert selected == background
+    await plugin._render_checkin_card(SimpleNamespace(), profile=_profile(), record=_record(), background=background, bot_name="小鯨魚")
+    args = plugin.html_render.await_args
+    assert args.kwargs["options"]["full_page"] is True
+    assert args.kwargs["options"]["viewport"] == {"width": 2500, "height": 945}
+    assert args.args[1]["artwork_url"] == ""
+    assert "data:image/png;base64," in args.args[0]
+    assert 'lang="zh-Hant"' in args.args[0]
+    assert "__CHECKIN_CARD_FONT_DATA__" not in args.args[0]
+    assert (CHECKIN_CARD_WIDTH, CHECKIN_CARD_HEIGHT) == (2500, 945)
+    assert [tier.expected_size for tier in CHECKIN_RENDER_TIERS.values()] == [(2500, 945), (3250, 1228), (4500, 1701)]
+
+
+@pytest.mark.parametrize("field", ["author", "user"])
+def test_discord_avatar_and_default_slot(field):
+    from jinja2 import Template
+    from astrbot_plugin_friend_card.checkin.card import get_checkin_card_template
+    plugin = object.__new__(FriendCardPlugin)
+    user = SimpleNamespace(display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatars/123/test.png"))
+    event = SimpleNamespace(get_sender_id=lambda: "123", get_platform_name=lambda: "discord", message_obj=SimpleNamespace(raw_message=SimpleNamespace(**{field: user})))
+    assert plugin._checkin_avatar_url(event) == user.display_avatar.url
+    event.message_obj.raw_message = None
+    assert plugin._checkin_avatar_url(event) == ""
+    template = Template(get_checkin_card_template())
+    assert 'aria-label="預設頭像"' in template.render(avatar_url="")
+    rendered = template.render(avatar_url="data:image/png;base64,test")
+    assert 'alt="使用者頭像"' in rendered
+    assert 'aria-label="預設頭像"' not in rendered
+
+
+@pytest.mark.asyncio
+async def test_discord_card_is_only_regular_image(tmp_path):
+    from astrbot_plugin_friend_card.checkin.card import checkin_card_components
+    from astrbot.api.event import MessageChain
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+    path = tmp_path / "card.png"
+    from PIL import Image
+    Image.new("RGBA", (2500, 945)).save(path)
+    event = SimpleNamespace(get_platform_name=lambda: "discord")
+    components = checkin_card_components(event, str(path))
+    parser = object.__new__(DiscordPlatformEvent)
+    content, files, view, embeds, reference = await parser._parse_to_discord(MessageChain(chain=components))
+    try:
+        assert not content and view is None and reference is None
+        assert len(files) == 1 and not embeds
+        assert files[0].filename.endswith(".png")
+    finally:
+        for file in files:
+            file.close()

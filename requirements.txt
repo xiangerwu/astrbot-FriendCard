@@ -1,0 +1,5 @@
+aiohttp
+aiohttp-socks==0.12.0
+Pillow
+lunar-python
+opencc-python-reimplemented==0.1.7

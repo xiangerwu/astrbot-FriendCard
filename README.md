@@ -1,0 +1,89 @@
+# 朋友卡
+
+`astrbot_plugin_friend_card` 是一個只保留每日簽到、朋友卡與簽到商店的 AstrBot 本機插件。好感度可選「自己」或「搭配其他插件」（目前支援 Favour Ultra）；白飯與簽到記錄由本插件管理。
+
+本插件使用獨立資料目錄。首次載入且新資料庫不存在時，會在舊插件簽到已關閉的前提下複製原資料庫，保留原庫及 `checkin.before-migration.sqlite3` 備份。舊插件可繼續提供 Pixiv，但其簽到指令必須停用，避免重複發獎。
+
+支援 aiocqhttp 與 Discord。
+
+倉庫：`https://github.com/xiangerwu/astrbot-FriendCard`。既有朋友卡資料庫建立後，可解除安裝 get_px；簽到、白飯及外部 Favour 主資料仍各自保留。
+
+## 專屬管理頁
+
+在 AstrBot「插件」找到「朋友卡」，開啟「朋友卡管理」（dashboard）。頁面直接內嵌於 AstrBot，沿用登入權限，支援明暗主題與手機版。
+
+- 查看簽到總覽、最近 200 筆紀錄及成員資料；成員白飯與紀錄可排序，不顯示全體白飯總額。
+- 增加／扣除白飯，保留交易紀錄；重送相同操作不重複扣款。
+- 調整簽到設定、好感度來源；儲存後只重載朋友卡插件。
+- 設定白飯換好感度的價格、增加量與上架開關。預設不上架，預填 100 白飯換 0.10 好感；文字商店及購買入口暫停，等待 Discord Embed 商店開放。這是額外購買，不改變每日簽到獎勵上限。
+- 上傳背景商品草稿並保存名稱與預定價格。背景購買、上架及套用尚未開放；圖片不會改動現有卡片。
+
+背景支援 PNG／JPEG／WebP，最多 5 MB、2000 萬像素。原圖存於插件資料目錄 `background_drafts/`。管理頁「下載資料備份」包含簽到與管理表資料，不含背景圖片或外部 Favour 資料庫。
+
+## 使用
+
+搭配 Favour Ultra 時需先啟用它；選擇「自己」時可獨立使用。
+
+一般使用者可使用：
+
+| 指令 | 作用 |
+| --- | --- |
+| `/签到` 或 `/簽到` | 每日簽到並傳送朋友卡；也可直接傳送純文字「签到」。 |
+| `/签到状态` 或 `/簽到狀態` | 查看簽到狀態、白飯與 Favour Ultra 好感度。 |
+
+只有上述簽到與狀態指令對一般使用者開放。管理指令要求 AstrBot 管理員權限，完整列表見[指令參考](docs/user/commands.md)。
+
+每天首次簽到發放白飯和 **0.05–0.50** 的基礎好感度。加持可以增加當日獎勵，但最終增量不超過 **0.50**，且受 Favour Ultra 自身上限約束。Favour Ultra 不可用時不會回退到本機舊好感度。
+
+## 朋友卡
+
+卡片以 PNG 普通圖片傳送。`省流量` 為 **2500 × 945**：左側卡片為 **1500 × 945**，右側 **1000 px** 為透明留白。`清晰` 為 **3250 × 1228**，`極致` 為 **4500 × 1701**；三檔均縮放同一版式，圓角外保持透明。
+
+卡片使用插件內建橫幅，也可指定本機背景圖片，並可選擇顯示使用者頭像。問候預設使用本地文案，也支援一言 API 和 AstrBot 文字模型；遠端或模型失敗時回退本地文案。
+
+## 簽到商店
+
+文字商店與主題購買／切換指令已撤下，等待 Discord Embed 商店設計。管理頁保留好感度商品價格、增加量與背景商品草稿；既有主題所有權、白飯及交易資料保留。
+
+生圖額度改接通用生圖 `astrbot_plugin_image_generation`，可讀取連線與每日基本額度。額度購買與發放入口暫停；不再連接萬象畫卷。
+
+## 設定
+
+| 設定 | 作用 |
+| --- | --- |
+| `checkin_affection_source` | 自己／搭配其他插件；兩種餘額分開，切換不自動同步。 |
+| `checkin_affection_plugin` | 目前支援 Favour Ultra。 |
+| `checkin_enabled` | 啟用簽到。 |
+| `checkin_bot_name` | 卡片角色名稱。 |
+| `checkin_card_quality_tier` | `省流量`、`清晰`、`极致` 三檔輸出尺寸。 |
+| `checkin_avatar_enabled` | 是否嘗試顯示使用者頭像。 |
+| `checkin_greeting_mode` | `local`、`hitokoto` 或 `ai`。 |
+| `checkin_hitokoto_categories` | 一言 API 的分類範圍。 |
+| `checkin_hitokoto_timeout` | 一言 API 請求逾時。 |
+| `checkin_ai_greeting_provider_id` | 可選的問候文字模型。 |
+| `checkin_ai_greeting_prompt` | AI 問候提示詞。 |
+| `checkin_ai_greeting_timeout` | AI 問候逾時。 |
+| `checkin_custom_background` | 可選本機卡片背景路徑。 |
+| `checkin_theme_cost` | 非預設主題價格。 |
+| `checkin_omnidraw_link_enabled` | 是否連接通用生圖的每日額度狀態（沿用舊設定鍵）。 |
+| `checkin_omnidraw_quota_cost` | 生圖額度單價。 |
+| `checkin_omnidraw_quota_default` | 購買額度時的預設張數。 |
+| `checkin_omnidraw_quota_daily_max` | 每日購買上限，`0` 表示不限。 |
+| `network_proxy_url` | 可選插件請求代理。 |
+| `request_timeout` | 頭像請求逾時。 |
+
+欄位預設值和限制見 [`_conf_schema.json`](./_conf_schema.json) 與[設定說明](docs/project/configuration.md)。
+
+## 文件
+
+- [指令參考](docs/user/commands.md)
+- [簽到與商店說明](docs/user/checkin.md)
+- [專案概覽](docs/project/overview.md)
+- [架構說明](docs/project/architecture.md)
+- [設定說明](docs/project/configuration.md)
+- [開發與驗證](docs/dev/README.md)
+- [更新日誌](CHANGELOG.md)
+
+## 來源與授權
+
+本插件以 [astrbot_plugin_get_px](https://github.com/shitianyaa/astrbot_plugin_get_px) 的簽到與商店程式碼為基礎裁剪而成。原作者與授權資訊見倉庫中的 [`LICENSE`](./LICENSE)。

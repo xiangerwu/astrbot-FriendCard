@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+if "." in __package__:
+    from ..tw_output import tw_output
+    from .media import cleanup
+else:  # Existing standalone imports used by upstream tests.
+    from tw_output import tw_output
+    from checkin.media import cleanup
+
+import asyncio
+from pathlib import Path
+
+from astrbot.api import logger
+from astrbot.api.event import AstrMessageEvent
+from astrbot.core.star.star_tools import StarTools
+
+from .card import (
+    CHECKIN_CARD_HEIGHT,
+    CHECKIN_CARD_WIDTH,
+    BackgroundEncodingError,
+    CardBackground,
+    _file_to_data_url,
+    build_checkin_card_data,
+    get_checkin_card_template,
+)
+from .cache import is_valid_card_png
+from .quality import (
+    DEFAULT_CHECKIN_RENDER_TIER,
+    CheckinRenderTier,
+    checkin_render_fallbacks,
+    get_checkin_render_tier,
+    normalize_checkin_render_tier,
+)
+
+
+LOG_PREFIX = "[FriendCard]"
+PLUGIN_NAME = "astrbot_plugin_friend_card"
+
+
+class CheckinArtworkMixin:
+    """Prepare optional local artwork and render friend cards."""
+
+    async def _prepare_checkin_card_data(
+        self,
+        event: AstrMessageEvent,
+        *,
+        profile,
+        record,
+        background,
+        bot_name,
+        user_title: str = "",
+    ) -> dict[str, object]:
+        avatar_url = ""
+        source = (
+            self._checkin_avatar_url(event)
+            if self._cfg_bool("checkin_avatar_enabled", True)
+            else ""
+        )
+        if source and self.downloader is not None:
+            path = ""
+            try:
+                path, _size = await self.downloader.download(
+                    source,
+                    timeout=self._cfg_float("request_timeout", 30.0, 5.0, 120.0),
+                )
+                avatar_url = await asyncio.to_thread(_file_to_data_url, path)
+            except Exception as exc:
+                logger.warning(
+                    f"{LOG_PREFIX} 签到头像获取失败，使用默认头像: "
+                    f"error_type={type(exc).__name__}"
+                )
+            finally:
+                cleanup(path)
+        return await asyncio.to_thread(
+            build_checkin_card_data,
+            checkin_state=getattr(event, "get_extra", lambda *_: "signed")(
+                "friend_card_checkin_state", "signed"
+            ),
+            profile=profile,
+            record=record,
+            bot_name=bot_name,
+            avatar_url=avatar_url,
+            background=background,
+            user_title=user_title,
+        )
+
+    async def _render_checkin_card(
+        self,
+        event: AstrMessageEvent,
+        *,
+        profile,
+        record,
+        background: CardBackground | None,
+        bot_name: str,
+        user_title: str = "",
+        render_tier: str | None = None,
+        prepared_data: dict[str, object] | None = None,
+    ) -> str:
+        spec = get_checkin_render_tier(
+            render_tier or self._configured_checkin_render_tier()
+        )
+        data = prepared_data or await self._prepare_checkin_card_data(
+            event,
+            profile=profile,
+            record=record,
+            background=background,
+            bot_name=bot_name,
+            user_title=user_title,
+        )
+        options = {
+            "full_page": True,
+            "type": "png",
+            "quality": None,
+            "omit_background": True,
+            "clip": {
+                "x": 0,
+                "y": 0,
+                "width": CHECKIN_CARD_WIDTH,
+                "height": CHECKIN_CARD_HEIGHT,
+            },
+            "viewport": {"width": CHECKIN_CARD_WIDTH, "height": CHECKIN_CARD_HEIGHT},
+            "animations": "disabled",
+        }
+        if spec.scale_level is not None:
+            options["device_scale_factor_level"] = spec.scale_level
+        return await self.html_render(
+            tw_output(get_checkin_card_template(getattr(record, "theme_id", "default"))),
+            tw_output(data),
+            return_url=False,
+            options=options,
+        )
+
+    def _configured_checkin_render_tier(self) -> str:
+        return normalize_checkin_render_tier(
+            self._cfg_str("checkin_card_quality_tier", DEFAULT_CHECKIN_RENDER_TIER)
+        )
+
+    @staticmethod
+    def _record_checkin_render_tier(record) -> str:
+        return normalize_checkin_render_tier(
+            getattr(record, "render_tier", DEFAULT_CHECKIN_RENDER_TIER)
+        )
+
+    @staticmethod
+    def _cache_get_for_tier(cache, date_key: str, cache_key: str, spec):
+        return cache.get(date_key, cache_key, expected_size=spec.expected_size)
+
+    @staticmethod
+    async def _cache_store_for_tier(
+        cache,
+        date_key: str,
+        cache_key: str,
+        renderer,
+        spec: CheckinRenderTier,
+    ):
+        return await cache.store(
+            date_key, cache_key, renderer, expected_size=spec.expected_size
+        )
+
+    async def _get_cached_checkin_card(
+        self,
+        event: AstrMessageEvent,
+        *,
+        cache,
+        profile,
+        record,
+        background: CardBackground | None,
+        bot_name: str,
+        preferred_tier: str,
+    ) -> tuple[Path | None, str]:
+        for spec in checkin_render_fallbacks(preferred_tier):
+            key = await asyncio.to_thread(
+                self._checkin_card_cache_key,
+                event,
+                profile=profile,
+                record=record,
+                background=background,
+                bot_name=bot_name,
+                render_tier=spec.name,
+            )
+            cached = await asyncio.to_thread(
+                self._cache_get_for_tier, cache, record.date_key, key, spec
+            )
+            if cached is not None:
+                return Path(cached), spec.name
+        return None, normalize_checkin_render_tier(preferred_tier)
+
+    async def _render_checkin_card_with_fallback(
+        self,
+        event: AstrMessageEvent,
+        *,
+        profile,
+        record,
+        background: CardBackground | None,
+        bot_name: str,
+        preferred_tier: str,
+        cache=None,
+    ) -> tuple[Path, str]:
+        last_error: Exception | None = None
+        prepared_data = None
+        for spec in checkin_render_fallbacks(preferred_tier):
+            renderer_path = ""
+            keep_renderer_path = False
+            try:
+                async def render_card() -> str:
+                    nonlocal prepared_data, renderer_path
+                    if prepared_data is None:
+                        prepared_data = await self._prepare_checkin_card_data(
+                            event,
+                            profile=profile,
+                            record=record,
+                            background=background,
+                            bot_name=bot_name,
+                        )
+                    renderer_path = await self._render_checkin_card(
+                        event,
+                        profile=profile,
+                        record=record,
+                        background=background,
+                        bot_name=bot_name,
+                        render_tier=spec.name,
+                        prepared_data=prepared_data,
+                    )
+                    return renderer_path
+
+                if cache is None:
+                    path = Path(await render_card())
+                    if not is_valid_card_png(path, spec.expected_size):
+                        raise ValueError(
+                            f"renderer output must be a valid {spec.expected_size[0]}x{spec.expected_size[1]} PNG"
+                        )
+                    if path.suffix.lower() != ".png":
+                        path = path.replace(path.with_suffix(".png"))
+                    keep_renderer_path = True
+                    return path, spec.name
+
+                key = await asyncio.to_thread(
+                    self._checkin_card_cache_key,
+                    event,
+                    profile=profile,
+                    record=record,
+                    background=background,
+                    bot_name=bot_name,
+                    render_tier=spec.name,
+                )
+                path = await self._cache_store_for_tier(
+                    cache, record.date_key, key, render_card, spec
+                )
+                return Path(path), spec.name
+            except BackgroundEncodingError:
+                raise
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    f"{LOG_PREFIX} 签到卡渲染失败: tier={spec.name} "
+                    f"error_type={type(exc).__name__}"
+                )
+            finally:
+                if cache is not None or not keep_renderer_path:
+                    cleanup(renderer_path)
+        raise RuntimeError("all check-in card render tiers failed") from last_error
+
+    async def _prepare_checkin_background(
+        self,
+        event: AstrMessageEvent,
+        record,
+        *,
+        claim_usage: bool = True,
+    ) -> CardBackground:
+        custom_path = self._resolve_custom_background_path(
+            self._cfg_str("checkin_custom_background", "")
+        )
+        if custom_path is not None:
+            return CardBackground(
+                image_path=str(custom_path), mode="custom", source="custom"
+            )
+        return CardBackground(mode="fallback", source="fallback")
+
+    async def _restore_checkin_background(
+        self, event: AstrMessageEvent, record
+    ) -> CardBackground:
+        return await self._prepare_checkin_background(event, record, claim_usage=False)
+
+    def _resolve_custom_background_path(self, value: str) -> Path | None:
+        raw = str(value or "").strip().strip('"')
+        if not raw:
+            return None
+        path = Path(raw)
+        if not path.is_absolute():
+            data_dir = getattr(self, "data_dir", None) or StarTools.get_data_dir(PLUGIN_NAME)
+            path = Path(data_dir) / raw
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return None
+        if not resolved.is_file() or resolved.suffix.lower() not in {
+            ".jpg", ".jpeg", ".png", ".webp"
+        }:
+            return None
+        return resolved
+
+    def _checkin_avatar_url(self, event: AstrMessageEvent) -> str:
+        user_id = str(event.get_sender_id() or "")
+        if not user_id:
+            return ""
+        platform = event.get_platform_name()
+        if platform == "discord":
+            raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+            user = getattr(raw, "author", None) or getattr(raw, "user", None)
+            avatar = getattr(user, "display_avatar", None)
+            return str(avatar.url) if avatar is not None else ""
+        if platform == "aiocqhttp" and user_id.isdigit():
+            return f"https://q1.qlogo.cn/g?b=qq&nk={user_id}&s=640"
+        return ""
