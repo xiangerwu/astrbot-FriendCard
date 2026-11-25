@@ -23,9 +23,11 @@ from .checkin.network import normalize_proxy_url
 from .checkin.shop import CheckinShopMixin
 from .checkin.migration import copy_legacy_database, snapshot_digest
 from .checkin.manager_api import ManagerApi
+from .checkin.discord_shop import handle_shop
+from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.3.1"
+PLUGIN_VERSION = "v0.4.0"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 
@@ -45,6 +47,7 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
         self._omnidraw_bridge = None
         self._status_handler = None
         self.manager_api = ManagerApi(self)
+        self.image_quota = None
         self._checkin_flow_locks = weakref.WeakValueDictionary()
         self.proxy_url = normalize_proxy_url(self._cfg_str("network_proxy_url", ""))
         self.checkin_greeting = CheckinGreetingGenerator(context, proxy_url=self.proxy_url)
@@ -67,6 +70,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
                 self._cfg_str("checkin_affection_plugin", "Favour Ultra"),
             )
             self.checkin_store = await asyncio.to_thread(CheckinStore, self.data_dir, bridge)
+            self.image_quota = ImageQuotaLink(self.context, self.checkin_store)
+            self.image_quota.install()
             self.checkin_cache = CheckinCardCache(self.data_dir / "checkin_card_cache")
             await asyncio.to_thread(self.checkin_cache.cleanup_expired, force=True)
             self.downloader = AvatarDownloader(self.data_dir / "temp", proxy_url=self.proxy_url)
@@ -87,6 +92,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
             logger.warning(f"{LOG_PREFIX} 節日資料更新失敗: error_type={type(exc).__name__}")
 
     async def terminate(self):
+        if self.image_quota is not None:
+            self.image_quota.close()
         self.manager_api.unregister()
         if self._status_handler is not None:
             # AstrBot exposes registration but no public unregister method.
@@ -102,6 +109,23 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
         if self.downloader is not None:
             await self.downloader.close()
             self.downloader = None
+
+    @filter.on_astrbot_loaded()
+    async def connect_image_quota(self):
+        if self.image_quota is not None:
+            self.image_quota.install()
+
+    @filter.on_plugin_loaded(priority=-100)
+    async def image_plugin_loaded(self, metadata):
+        if metadata.name == IMAGE_PLUGIN and self.image_quota is not None:
+            self.image_quota.install()
+
+    @filter.command("商店", alias={"簽到商店", "签到商店"})
+    @favour_context
+    async def cmd_friend_shop(self, event: AstrMessageEvent, product: str = "", quantity: str = ""):
+        """查看 Embed 商店；好感／生圖 [張數] 用白飯購買。"""
+        event.stop_event()
+        yield await handle_shop(self, event, product, quantity)
 
     async def migration_status(self):
         from quart import jsonify

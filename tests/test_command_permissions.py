@@ -8,7 +8,7 @@ from astrbot.core.star.filter.command_group import CommandGroupFilter
 
 
 def test_registered_commands_allow_only_checkin_and_status_for_members():
-    public = {"cmd_checkin", "cmd_checkin_status"}
+    public = {"cmd_checkin", "cmd_checkin_status", "cmd_friend_shop"}
     found = set()
     for handler in star_handlers_registry.get_handlers_by_event_type(EventType.AdapterMessageEvent):
         if "astrbot_plugin_friend_card" not in str(handler.handler_module_path):

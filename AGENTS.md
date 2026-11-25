@@ -14,7 +14,7 @@
 - Base check-in affection rewards are decimal values from 0.05 through 0.50; the final daily amount must not exceed 0.50.
 - The friend card's baseline canvas is 2500×945: a 1500×945 card on the left and 1000 transparent pixels on the right. Clear and ultimate tiers scale the same layout.
 - Check-in greetings support local text, Hitokoto, and an AstrBot text model. Backgrounds are bundled or supplied by a local path; there is no online image source or paid background-refresh item.
-- Regular users may run check-in and check-in-status commands. Admin preview requires AstrBot administrator permission. Text shop and theme command handlers are removed pending the requested Discord Embed storefront; retain existing balances, ownership, and transaction data.
+- Regular users may run check-in, check-in status, and the Discord Embed shop command. Admin preview requires AstrBot administrator permission. Old theme commands remain disabled; retain balances, ownership, and transaction data.
 
 ## Implementation and data
 
@@ -31,4 +31,4 @@
 - Keep user commands, permissions, configuration, reward limits, card dimensions, and shop items in sync with the implementation.
 - Do not claim a test, visual check, deployment, or migration succeeded unless it was actually performed.
 
-- Image quota status connects to `astrbot_plugin_image_generation` using its UsageManager read methods. The legacy `checkin_omnidraw` configuration keys are retained for saved settings only; no Omnidraw bridge is instantiated.
+- Image quota connects to `astrbot_plugin_image_generation` with per-sender quota support. Purchased daily entitlements and rice debit commit in one SQLite transaction. The reversible instance hook reuses the native quota check on a copied accounting view, preserving original usage, policies, and reservations. Keep the old configuration keys; never instantiate the Omnidraw bridge.

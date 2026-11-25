@@ -24,8 +24,8 @@ uv run --no-project --python 3.12 --with astrbot --with pytest --with pytest-asy
 在隔離 AstrBot 實例中確認：
 
 1. Favour Ultra 正常啟用時，普通使用者可簽到並查詢狀態。
-2. 普通使用者無法呼叫管理員預覽或商店命令。
+2. 普通使用者可使用 Discord 商店，管理員預覽仍需權限。
 3. 簽到卡按設定輸出 PNG；Favour Ultra 未就緒時不改用舊本機好感度。
-4. 啟用生圖額度連動後，正確顯示通用生圖的每日限制；文字商店與主題指令未註冊。
+4. 啟用生圖額度連動後，正確顯示通用生圖的每日限制；Embed 商店指令可用，舊主題指令未註冊。
 
 不要將測試實例連到正式 Bot 資料目錄；兩個插件並存時只允許 friend-card 的簽到入口啟用。

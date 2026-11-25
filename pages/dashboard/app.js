@@ -54,9 +54,9 @@ function renderData() {
   $("sourceBadge").textContent = data.source === "自己" ? "獨立好感度" : "搭配 Favour Ultra";
   $("sourceText").textContent = data.source === "自己" ? "由朋友卡管理自己的好感度餘額。" : "沿用 Favour Ultra 主資料，簽到與購買都寫入同一來源。";
   const quota = data.image_quota;
-  $("quotaStatus").textContent = !quota?.enabled ? "生圖額度連動尚未啟用。" : !quota.connected ? "通用生圖插件未連線或版本不相容。" : quota.daily_limit_enabled ? `已連接通用生圖 · 每日基本額度 ${quota.daily_limit} 張；購買入口暫停。` : "已連接通用生圖 · 每日額度限制未啟用。";
+  $("quotaStatus").textContent = !quota?.enabled ? "生圖額度連動尚未啟用。" : !quota.connected ? "通用生圖插件未連線或版本不相容。" : quota.daily_limit_enabled ? `已連接通用生圖 · 每日基本額度 ${quota.daily_limit} 張；購買額度依生圖插件日期當日有效。` : "已連接通用生圖 · 每日額度限制未啟用。";
   renderMembers(); renderRecords();
-  rows("operationsBody", sorted(data.operations, "operationSort"), 5, (tr, r) => { cell(tr, r.created_at.replace("T", " ")); cell(tr, r.user_id); cell(tr, r.kind === "rice" ? "白飯調整" : "購買好感度"); cell(tr, `${r.rice_delta > 0 ? "+" : ""}${r.rice_delta}`); cell(tr, `+${Number(r.affection_delta).toFixed(2)}`); });
+  rows("operationsBody", sorted(data.operations, "operationSort"), 5, (tr, r) => { cell(tr, r.created_at.replace("T", " ")); cell(tr, r.user_id); cell(tr, r.kind === "rice" ? "白飯調整" : r.kind === "quota" ? "購買生圖額度" : "購買好感度"); cell(tr, `${r.rice_delta > 0 ? "+" : ""}${r.rice_delta}`); cell(tr, `+${Number(r.affection_delta).toFixed(2)}`); });
   $("drafts").replaceChildren();
   for (const draft of data.backgrounds) {
     const form = document.createElement("form"); form.className = "draft";

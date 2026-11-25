@@ -56,7 +56,7 @@ class ManagerApi:
         return jsonify({"success": True, **data,
             "source": self.plugin._cfg_str("checkin_affection_source", "搭配其他插件"),
             "image_quota": quota_status(self.plugin.context, bool(self.plugin._cfg_get("checkin_omnidraw_link_enabled", False))),
-            "shop_admin_only": True})
+            "shop_admin_only": False})
 
     def settings_data(self):
         schema = json.loads(SCHEMA.read_text(encoding="utf-8"))

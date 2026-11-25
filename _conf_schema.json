@@ -146,10 +146,10 @@
         "hint": "價格單位為白飯。設為 0 時可免費購買；預設主題一律免費。"
       },
       "checkin_affection_product_enabled": {
-        "description": "好感度商品預定上架",
+        "description": "上架白飯換好感度",
         "type": "bool",
         "default": false,
-        "hint": "保留商品設定；目前購買指令已撤下，等待 Discord Embed 商店開放。"
+        "hint": "開放 /商店 好感；每次購買一份，扣白飯與好感度入帳一起完成。"
       },
       "checkin_affection_price": {
         "description": "每份好感度商品價格（白飯）",
@@ -177,13 +177,13 @@
   "checkin_omnidraw": {
     "description": "生圖額度連動",
     "type": "object",
-    "hint": "連接通用生圖 astrbot_plugin_image_generation；商店入口暫停，商品價格先保留。",
+    "hint": "連接通用生圖，開放白飯購買個人當日生圖額度。",
     "items": {
       "checkin_omnidraw_link_enabled": {
         "description": "啟用生圖額度連動",
         "type": "bool",
         "default": false,
-        "hint": "讀取通用生圖插件目前的每日額度限制；不會自動發圖或變更既有額度。"
+        "hint": "開放 /商店 生圖 [張數]。依通用生圖日期當日有效，與白飯扣款一起入帳；不會自動發圖。"
       },
       "checkin_omnidraw_quota_cost": {
         "description": "每張額度價格",

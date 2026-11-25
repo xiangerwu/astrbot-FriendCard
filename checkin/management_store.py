@@ -67,7 +67,8 @@ class ManagementStoreMixin:
             today = conn.execute("SELECT count(*) FROM checkin_records WHERE date_key=?", (self.today_key(),)).fetchone()[0]
         return {"members": members, "records": records, "operations": operations, "backgrounds": drafts, "today_count": today}
 
-    async def balance_operation(self, *, user_id, request_id, kind, rice_delta=0, price=0, amount=0):
+    async def balance_operation(self, *, user_id, request_id, kind, rice_delta=0, price=0, amount=0,
+                                quota_scope="", quota_date="", daily_max=0):
         if not isinstance(user_id, str) or not user_id.strip() or len(user_id) > 128:
             raise ValueError("使用者 ID 無效")
         if not isinstance(request_id, str) or not 8 <= len(request_id) <= 200:
@@ -80,12 +81,21 @@ class ManagementStoreMixin:
             integer(price, "商品價格", 1, 1_000_000)
             amount = affection_amount(amount)
             rice_delta = -price
+        elif kind == "quota":
+            integer(price, "每張價格", 0, 300)
+            integer(amount, "購買張數", 1, 50)
+            integer(daily_max, "每日購買上限", 0, 30)
+            if not quota_scope.startswith("user:") or not quota_scope.endswith(":" + user_id):
+                raise ValueError("生圖額度使用者識別無效")
+            from datetime import date
+            date.fromisoformat(quota_date)
+            rice_delta = -price * amount
         else:
             raise ValueError("不支援的交易種類")
         async with self._lock:
-            return await asyncio.to_thread(self._balance_operation_sync, user_id, request_id, kind, rice_delta, amount)
+            return await asyncio.to_thread(self._balance_operation_sync, user_id, request_id, kind, rice_delta, amount, quota_scope, quota_date, daily_max)
 
-    def _balance_operation_sync(self, uid, request_id, kind, delta, amount):
+    def _balance_operation_sync(self, uid, request_id, kind, delta, amount, quota_scope="", quota_date="", daily_max=0):
         with closing(self._connect()) as conn:
             if kind == "affection" and self.favour_bridge:
                 self.favour_bridge.attach(conn)
@@ -102,6 +112,10 @@ class ManagementStoreMixin:
                 coins = row["coins"] + delta
                 if not 0 <= coins <= 2_000_000_000:
                     raise ValueError("白飯不足或餘額超出範圍")
+                if kind == "quota":
+                    purchased = self._quota_total(conn, quota_scope, quota_date)
+                    if daily_max and purchased + amount > daily_max:
+                        raise ValueError(f"超過每日購買上限 {daily_max} 張，今天已購買 {purchased} 張")
                 favour = None
                 if kind == "affection":
                     if self.favour_bridge:
@@ -113,12 +127,23 @@ class ManagementStoreMixin:
                         conn.execute("UPDATE checkin_users SET affection=? WHERE user_id=?", (favour, uid))
                 conn.execute("UPDATE checkin_users SET coins=?,updated_at=? WHERE user_id=?", (coins, self.now_iso(), uid))
                 result = {"user_id": uid, "coins": coins, "affection": favour, "affection_added": amount if kind == "affection" else 0}
+                if kind == "quota":
+                    result.update(quota_scope=quota_scope, quota_date=quota_date, quota_added=amount)
                 conn.execute("INSERT INTO friend_card_operations VALUES (?,?,?,?,?,?,?)", (request_id, uid, kind, delta, result["affection_added"], json.dumps(result), self.now_iso()))
                 conn.commit()
                 return {**result, "duplicate": False}
             except Exception:
                 conn.rollback()
                 raise
+
+    @staticmethod
+    def _quota_total(conn, scope, day):
+        return conn.execute("SELECT coalesce(sum(json_extract(result,'$.quota_added')),0) FROM friend_card_operations WHERE kind='quota' AND json_extract(result,'$.quota_scope')=? AND json_extract(result,'$.quota_date')=?", (scope, day)).fetchone()[0]
+
+    def quota_bonus(self, scope, day):
+        # The debit and entitlement share this ledger transaction; no second balance file.
+        with closing(self._connect()) as conn:
+            return self._quota_total(conn, scope, day)
 
     async def add_background_draft(self, draft_id, name, price, filename):
         async with self._lock:
