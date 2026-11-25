@@ -54,7 +54,7 @@ function renderData() {
   $("sourceBadge").textContent = data.source === "自己" ? "獨立好感度" : "搭配 Favour Ultra";
   $("sourceText").textContent = data.source === "自己" ? "由朋友卡管理自己的好感度餘額。" : "沿用 Favour Ultra 主資料，簽到與購買都寫入同一來源。";
   const quota = data.image_quota;
-  $("quotaStatus").textContent = !quota?.enabled ? "生圖額度連動尚未啟用。" : !quota.connected ? "通用生圖插件未連線或版本不相容。" : quota.daily_limit_enabled ? `已連接通用生圖 · 每日基本額度 ${quota.daily_limit} 張；購買額度依生圖插件日期當日有效。` : "已連接通用生圖 · 每日額度限制未啟用。";
+  $("quotaStatus").textContent = !quota?.enabled ? "生圖額度連動尚未啟用。" : !quota.connected ? "通用生圖插件未連線或版本不相容。" : quota.daily_limit_enabled ? `已連接通用生圖 · 每日基本額度 ${quota.daily_limit} 張；購買額度限當日，依 ${quota.timezone} 午夜換日。` : "已連接通用生圖 · 每日額度限制未啟用。";
   renderMembers(); renderRecords();
   rows("operationsBody", sorted(data.operations, "operationSort"), 5, (tr, r) => { cell(tr, r.created_at.replace("T", " ")); cell(tr, r.user_id); cell(tr, r.kind === "rice" ? "白飯調整" : r.kind === "quota" ? "購買生圖額度" : "購買好感度"); cell(tr, `${r.rice_delta > 0 ? "+" : ""}${r.rice_delta}`); cell(tr, `+${Number(r.affection_delta).toFixed(2)}`); });
   $("drafts").replaceChildren();
@@ -90,7 +90,7 @@ function renderFields(target, groups) {
   }
 }
 async function loadData() { data = check(await bridge.apiGet("manager")); renderData(); }
-async function loadSettings() { settings = check(await bridge.apiGet("settings")); renderFields("basicFields", ["checkin_basic"]); renderFields("shopFields", ["checkin_shop", "checkin_omnidraw"]); }
+async function loadSettings() { settings = check(await bridge.apiGet("settings")); renderFields("generalFields", ["general"]); renderFields("basicFields", ["checkin_basic"]); renderFields("shopFields", ["checkin_shop", "checkin_omnidraw"]); }
 async function refresh() {
   const results = await Promise.allSettled([loadData(), loadSettings()]);
   const errors = results.filter(r => r.status === "rejected").map(r => r.reason.message);

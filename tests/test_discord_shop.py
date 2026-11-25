@@ -2,12 +2,28 @@ import asyncio
 import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from datetime import datetime, timezone
 
 import pytest
 
 from astrbot_plugin_friend_card.main import FriendCardPlugin
 from astrbot_plugin_friend_card.checkin.store import CheckinStore
 from astrbot_plugin_friend_card.checkin.image_quota import ImageQuotaLink
+
+
+@pytest.fixture(autouse=True)
+def quota_clock(monkeypatch):
+    from astrbot_plugin_friend_card.checkin import image_quota
+
+    class Clock:
+        instant = datetime(2026, 11, 26, 15, 59, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, zone):
+            return cls.instant.astimezone(zone)
+
+    monkeypatch.setattr(image_quota, "datetime", Clock)
+    return Clock
 
 
 class Usage:
@@ -54,13 +70,15 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
     plugin.checkin_store = store
     plugin.image_quota = ImageQuotaLink(context, store)
     e = event()
-    catalog = [r async for r in plugin.cmd_friend_shop(e)]
+    catalog = await collect(plugin, e)
     assert catalog[0][0].title == "🐳 小鯨魚白飯小舖"
-    assert "準備中" in catalog[0][0].fields[2]["value"]
+    assert catalog[0][0].fields[0]["name"] == "💗 好感度"
+    assert len(catalog[0][1].buttons) == 3
     from astrbot.api.event import MessageChain
     from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
     parsed = await DiscordPlatformEvent._parse_to_discord(None, MessageChain(catalog[0]))
-    assert len(parsed[3]) == 1 and len(parsed[3][0].fields) == 3
+    assert len(parsed[3]) == 1 and len(parsed[3][0].fields) == 1
+    assert len(parsed[2].children) == 4
     assert parsed[3][0].to_dict()["title"] == catalog[0][0].title
     from astrbot.api.event import AstrMessageEvent
     monkeypatch.setattr(AstrMessageEvent, "send", AsyncMock())
@@ -70,7 +88,7 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
     transport.interaction_followup_webhook.send.assert_awaited_once()
     assert transport.interaction_followup_webhook.send.await_args.kwargs["embeds"][0].title == catalog[0][0].title
     before = await store.get_profile("123")
-    orders = await asyncio.gather(*[collect(plugin.cmd_friend_shop(e, "生圖", "2")) for _ in range(2)])
+    orders = await asyncio.gather(*[collect(plugin, event(), "生圖", "2") for _ in range(2)])
     assert {r[0][0].title for r in orders} == {"購買完成", "這筆訂單已完成"}
     assert (await store.get_profile("123")).coins == before.coins - 150
     assert store.quota_bonus("user:discord:123", "2026-11-26") == 2
@@ -84,24 +102,67 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
     assert plugin.image_quota.install()
     usage.check_rate_limit("group:other", usage_scope="user:discord:123")
     assert usage.seen[-1][1]["user:discord:123"] == 3
-    denied = await collect(plugin.cmd_friend_shop(event("over-cap"), "生圖", "2"))
+    denied = await collect(plugin, event("over-cap"), "生圖", "2")
     assert "上限" in denied[0][0].description
     assert (await store.get_profile("123")).coins == before.coins - 150
     for text in ("0", "-1", "51", "1.5", "abc"):
-        denied = await collect(plugin.cmd_friend_shop(event("invalid-" + text), "生圖", text))
+        denied = await collect(plugin, event("invalid-" + text), "生圖", text)
         assert denied[0][0].title == "暫時無法購買"
-    bought = await collect(plugin.cmd_friend_shop(event("affection-1"), "好感"))
+    bought = await collect(plugin, event("affection-1"), "好感")
     assert bought[0][0].title == "購買完成"
     assert (await store.get_profile("123")).affection == round(before.affection + 0.1, 2)
     assert (await store.get_profile("123")).coins == before.coins - 250
-    denied = await collect(plugin.cmd_friend_shop(event("background-1"), "背景"))
+    denied = await collect(plugin, event("background-1"), "背景")
     assert denied[0][0].title == "暫時無法購買"
-    e.send.assert_not_called()
+    e.send.assert_awaited_once()
     plugin.image_quota.close()
 
 
-async def collect(generator):
-    return [item async for item in generator]
+async def collect(plugin, e, *args):
+    await plugin.cmd_friend_shop(e, *args)
+    e.send.assert_awaited_once()
+    return [e.send.await_args.args[0]]
+
+
+@pytest.mark.asyncio
+async def test_shop_timezone_midnight_and_provider_clock_restore(tmp_path, quota_clock, monkeypatch):
+    from astrbot_plugin_friend_card.checkin import store as store_module
+    monkeypatch.setattr(store_module, "datetime", quota_clock)
+    store = CheckinStore(tmp_path)
+    await store.get_profile("123")
+    await store.add_coins(user_id="123", amount=500)
+    usage = Usage()
+    original_today = usage._today
+    star = SimpleNamespace(usage_manager=usage, get_usage_scope=lambda e: "user:discord:123", is_usage_limit_admin=lambda e: False)
+    context = SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(activated=True, star_cls=star))
+    link = ImageQuotaLink(context, store, "Asia/Taipei")
+    key, day = link.purchase_context(event())
+    assert day == usage._today() == "2026-11-26"
+    assert store.today_key() == day
+    signed = await store.checkin(user_id="123", username="test", bot_name="test")
+    assert signed.record.date_key == day
+    assert (await store.checkin(user_id="123", username="test", bot_name="test")).duplicate
+    order = dict(user_id="123", kind="quota", price=75, amount=1, quota_scope=key, daily_max=1)
+    await store.balance_operation(**order, request_id="before-midnight", quota_date=day)
+    with pytest.raises(ValueError, match="上限"):
+        await store.balance_operation(**order, request_id="same-day-limit", quota_date=day)
+    usage.check_rate_limit("group:one", usage_scope=key)
+    assert usage.seen[-1][1][key] == 4
+    quota_clock.instant = datetime(2026, 11, 26, 16, 0, tzinfo=timezone.utc)
+    assert link.purchase_context(event())[1] == usage._today() == "2026-11-27"
+    assert store.today_key() == usage._today()
+    assert not (await store.checkin(user_id="123", username="test", bot_name="test")).duplicate
+    usage._usage_data[usage._today()] = {key: 5}
+    usage.check_rate_limit("group:one", usage_scope=key)
+    assert usage.seen[-1][1][key] == 5
+    await store.balance_operation(**order, request_id="after-midnight", quota_date=usage._today())
+    usage.check_rate_limit("group:one", usage_scope=key)
+    assert usage.seen[-1][1][key] == 4
+    link.close()
+    assert usage._today == original_today
+    utc_link = ImageQuotaLink(context, store, "UTC")
+    assert utc_link.purchase_context(event())[1] == usage._today() == "2026-11-26"
+    utc_link.close()
 
 
 @pytest.mark.asyncio
@@ -130,3 +191,135 @@ async def test_quota_insufficient_balance_and_policy_never_charge(tmp_path):
     with pytest.raises(ValueError, match="停用生圖"):
         link.purchase_context(e)
     link.close()
+
+
+@pytest.mark.asyncio
+async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
+    from astrbot.api.event import AstrMessageEvent
+    from astrbot.core.message.message_event_result import MessageEventResult
+    from astrbot.core.pipeline.context_utils import call_handler
+    from astrbot.core.pipeline.scheduler import PipelineScheduler
+    from astrbot.core.pipeline.respond.stage import RespondStage
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_affection_source": "自己"}
+    plugin.checkin_store = SimpleNamespace(favour_bridge=None, find_profile=AsyncMock(return_value=SimpleNamespace(coins=100)))
+    e = event()
+    e.stopped = False
+    e.stop_event = lambda: setattr(e, "stopped", True)
+    e.is_stopped = lambda: e.stopped
+    e.chain_result = lambda chain: MessageEventResult(chain=chain)
+    e.set_result = lambda result: setattr(e, "result", result)
+    e.get_result = lambda: getattr(e, "result", None)
+    monkeypatch.setattr(AstrMessageEvent, "send", AsyncMock())
+    transport = object.__new__(DiscordPlatformEvent)
+    transport.interaction_followup_webhook = SimpleNamespace(send=AsyncMock())
+
+    async def send(result):
+        assert not e.stopped
+        await transport.send(result)
+
+    e.send = AsyncMock(side_effect=send)
+
+    class Handler:
+        async def process(self, event):
+            async for result in call_handler(event, plugin.cmd_friend_shop):
+                yield result
+
+    scheduler = object.__new__(PipelineScheduler)
+    scheduler.stages = [Handler(), RespondStage()]
+    await scheduler._process_stages(e)
+    e.send.assert_awaited_once()
+    transport.interaction_followup_webhook.send.assert_awaited_once()
+    assert transport.interaction_followup_webhook.send.await_args.kwargs["embeds"][0].title == "🐳 小鯨魚白飯小舖"
+    assert e.stopped
+    assert e.get_result() is None
+
+
+@pytest.mark.asyncio
+async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
+    from astrbot.api.event import MessageChain
+    from astrbot.api.platform import PlatformMetadata
+    from astrbot.core.pipeline.context_utils import call_handler
+    from astrbot.core.pipeline.scheduler import PipelineScheduler
+    from astrbot.core.platform.sources.discord.discord_platform_adapter import DiscordPlatformAdapter
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+    from astrbot.core.star.filter.button_action import ButtonActionFilter
+    from astrbot_plugin_friend_card.checkin.discord_shop import shop_page
+
+    store = CheckinStore(tmp_path)
+    await store.checkin(user_id="123", username="測試", bot_name="鯨")
+    await store.add_coins(user_id="123", amount=1000)
+    before = await store.get_profile("123")
+    usage = Usage()
+    star = SimpleNamespace(usage_manager=usage, get_usage_scope=lambda e: f"user:discord:{e.get_sender_id()}", is_usage_limit_admin=lambda e: False)
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_affection_product_enabled": True, "checkin_omnidraw_link_enabled": True, "checkin_omnidraw_quota_daily_max": 1}
+    plugin.checkin_store = store
+    plugin.image_quota = ImageQuotaLink(SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(activated=True, star_cls=star)), store)
+    adapter = object.__new__(DiscordPlatformAdapter)
+    adapter.bot_self_id = "999"
+
+    async def click(button, click_id, uid=123):
+        raw = SimpleNamespace(data={"custom_id": button.custom_id}, id=click_id,
+            guild_id=1, channel_id=2, user=SimpleNamespace(id=uid, display_name="測試"),
+            message=SimpleNamespace(id=3), followup=SimpleNamespace(send=AsyncMock()),
+            edit_original_response=AsyncMock())
+        message = await adapter.convert_message({"type": "interaction", "interaction": raw})
+        e = DiscordPlatformEvent(message.message_str, message, PlatformMetadata("discord", "test", "test"),
+            message.session_id, client=None, interaction_followup_webhook=raw.followup)
+        assert ButtonActionFilter("friend_card.shop").filter(e, {})
+
+        class Handler:
+            async def process(self, event):
+                async for result in call_handler(event, plugin.friend_shop_button):
+                    yield result
+
+        scheduler = object.__new__(PipelineScheduler)
+        scheduler.stages = [Handler()]
+        await scheduler._process_stages(e)
+        assert e.is_stopped()
+        return raw
+
+    pages = []
+    for page in range(3):
+        chain = await shop_page(plugin, event(), page)
+        parsed = await DiscordPlatformEvent._parse_to_discord(None, MessageChain(chain))
+        pages.append(parsed[2])
+        assert f"{page + 1}/3" in parsed[3][0].footer.text
+        assert len(parsed[2].children) == (3 if page == 2 else 4)
+    for page in range(3):
+        raw = await click(pages[0].children[page], 10 + page)
+        raw.edit_original_response.assert_awaited_once()
+        assert f"{page + 1}/3" in raw.edit_original_response.await_args.kwargs["embed"].footer.text
+        raw.followup.send.assert_not_called()
+    assert (await store.get_profile("123")).coins == before.coins
+
+    stranger = await click(pages[0].children[-1], 20, uid=456)
+    assert stranger.followup.send.await_args.kwargs["ephemeral"]
+    stranger.edit_original_response.assert_not_called()
+    assert (await store.get_profile("123")).coins == before.coins
+
+    receipts = await asyncio.gather(click(pages[0].children[-1], 30), click(pages[0].children[-1], 30))
+    assert {r.followup.send.await_args.kwargs["embed"].title for r in receipts} == {"購買完成", "這筆訂單已完成"}
+    assert all(r.followup.send.await_args.kwargs["ephemeral"] for r in receipts)
+    assert (await store.get_profile("123")).coins == before.coins - 100
+    assert (await store.get_profile("123")).affection == round(before.affection + 0.1, 2)
+
+    bought = await click(pages[1].children[-1], 40)
+    assert bought.followup.send.await_args.kwargs["embed"].title == "購買完成"
+    assert store.quota_bonus("user:discord:123", "2026-11-26") == 1
+    denied = await click(pages[1].children[-1], 41)
+    assert "上限" in denied.followup.send.await_args.kwargs["embed"].description
+    assert (await store.get_profile("123")).coins == before.coins - 175
+
+    plugin.config["checkin_affection_price"] = 200
+    stale = await click(pages[0].children[-1], 50)
+    assert "商品已更新" in stale.followup.send.await_args.args[0]
+    assert "200" in stale.edit_original_response.await_args.kwargs["view"].children[-1].label
+    plugin.config["checkin_enabled"] = False
+    disabled = await click(pages[0].children[-1], 51)
+    assert len(disabled.edit_original_response.await_args.kwargs["view"].children) == 3
+    assert (await store.get_profile("123")).coins == before.coins - 175
+    plugin.image_quota.close()

@@ -14,7 +14,6 @@ from astrbot.api.event import AstrMessageEvent
 
 from .models import BOOST_PRODUCTS
 from .rules import boost_status_text
-from .store import CheckinStore
 from .themes import (
     CHECKIN_THEMES,
     DEFAULT_CHECKIN_THEME_ID,
@@ -115,7 +114,7 @@ class CheckinShopMixin:
         lines = [purchase.message, f"当前金币: {purchase.profile.coins}"]
         if purchase.success:
             lines.append(
-                f"好感度加持: {boost_status_text(purchase.profile, CheckinStore.today_key())}"
+                f"好感度加持: {boost_status_text(purchase.profile, self.checkin_store.today_key())}"
             )
         yield event.plain_result(tw_output("\n".join(lines)))
 

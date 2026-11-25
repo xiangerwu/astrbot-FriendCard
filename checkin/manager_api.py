@@ -14,6 +14,7 @@ from quart import jsonify, request
 from .management_store import integer
 from .greeting import HITOKOTO_CATEGORY_CODES
 from .image_quota import quota_status
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PLUGIN = "astrbot_plugin_friend_card"
 SCHEMA = Path(__file__).resolve().parents[1] / "_conf_schema.json"
@@ -55,7 +56,8 @@ class ManagerApi:
         data = await self.plugin.checkin_store.manager_data()
         return jsonify({"success": True, **data,
             "source": self.plugin._cfg_str("checkin_affection_source", "搭配其他插件"),
-            "image_quota": quota_status(self.plugin.context, bool(self.plugin._cfg_get("checkin_omnidraw_link_enabled", False))),
+            "image_quota": quota_status(self.plugin.context, bool(self.plugin._cfg_get("checkin_omnidraw_link_enabled", False)),
+                self.plugin._cfg_str("checkin_shop_timezone", "Asia/Taipei")),
             "shop_admin_only": False})
 
     def settings_data(self):
@@ -96,6 +98,11 @@ class ManagerApi:
                     or (kind == "list" and isinstance(value, list) and all(isinstance(v, str) for v in value)))
                 if not valid:
                     raise ValueError(f"{spec['description']}格式錯誤")
+                if key == "checkin_shop_timezone":
+                    try:
+                        ZoneInfo(value)
+                    except (ValueError, ZoneInfoNotFoundError) as exc:
+                        raise ValueError("通用時區無效，請輸入 Asia/Taipei 等 IANA 時區名稱") from exc
                 options = spec.get("options", [])
                 if options and any(v not in options for v in (value if isinstance(value, list) else [value])):
                     raise ValueError(f"{spec['description']}選項無效")

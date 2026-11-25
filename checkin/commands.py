@@ -1,4 +1,6 @@
 from __future__ import annotations
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 if "." in __package__:
     from ..tw_output import tw_output
@@ -35,7 +37,6 @@ from .rules import (
     is_boost_active,
     parse_date,
 )
-from .store import CheckinStore
 from .themes import get_checkin_theme
 
 
@@ -52,8 +53,8 @@ class CheckinCommandMixin:
         user_id = str(event.get_sender_id() or "debug")
         username = self._event_username(event, user_id)
         bot_name = self._cfg_str("checkin_bot_name", "小鯨魚") or "neko"
-        date_key = CheckinStore.today_key()
-        now = CheckinStore.now_iso()
+        date_key = self.checkin_store.today_key()
+        now = self.checkin_store.now_iso()
         try:
             profile = await self.checkin_store.find_profile(user_id)
             if profile is None:
@@ -214,7 +215,7 @@ class CheckinCommandMixin:
             "checkin_state": "failed",
             "checkin_stamp": "簽到失敗",
             "username": escape(self._event_username(event, "朋友")),
-            "date_label": CheckinStore.today_key(),
+            "date_label": datetime.now(ZoneInfo(self._cfg_str("checkin_shop_timezone", "Asia/Taipei"))).date().isoformat(),
             "avatar_url": "",
             "total_days": "—",
             "streak_days": "—",
@@ -280,7 +281,7 @@ class CheckinCommandMixin:
             yield event.plain_result(tw_output("读取签到状态失败，请稍后再试"))
             return
 
-        today = CheckinStore.today_key()
+        today = self.checkin_store.today_key()
         signed_today = profile.last_checkin_date == today
         try:
             record = await self.checkin_store.get_today_record(user_id)
@@ -295,7 +296,7 @@ class CheckinCommandMixin:
             record = self._build_checkin_preview_record(
                 profile=profile,
                 date_key=today,
-                now=CheckinStore.now_iso(),
+                now=self.checkin_store.now_iso(),
                 username=self._event_username(event, "朋友"),
                 bot_name=self._cfg_str("checkin_bot_name", "小鯨魚"),
             )

@@ -1,4 +1,16 @@
 {
+  "general": {
+    "description": "通用設定",
+    "type": "object",
+    "items": {
+      "checkin_shop_timezone": {
+        "description": "通用時區",
+        "type": "string",
+        "default": "Asia/Taipei",
+        "hint": "IANA 時區名稱，例如 Asia/Taipei、Asia/Tokyo、UTC。簽到、商店每日購買上限與連動生圖額度統一按此時區午夜換日。變更立即生效，既有日期紀錄不搬移。"
+      }
+    }
+  },
   "checkin_basic": {
     "description": "簽到設定",
     "type": "object",

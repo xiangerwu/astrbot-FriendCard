@@ -22,7 +22,7 @@ from .card import CardBackground
 
 
 LOG_PREFIX = "[FriendCard]"
-SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+
 _CACHE_KEY_PATTERN = re.compile(r"[0-9a-f]{64}")
 _DEFAULT_EXPECTED_SIZE = (960, 540)
 
@@ -32,7 +32,8 @@ Renderer = Callable[[], str | Path | Awaitable[str | Path]]
 class CheckinCardCache:
     """One-day derived PNG cache for rendered check-in cards."""
 
-    def __init__(self, root: Path, retention_days: int = 1):
+    def __init__(self, root: Path, retention_days: int = 1, timezone="Asia/Taipei"):
+        self.timezone = ZoneInfo(timezone)
         if retention_days < 1:
             raise ValueError("retention_days must be at least 1")
         self.root = Path(root).expanduser().resolve()
@@ -225,7 +226,7 @@ class CheckinCardCache:
         force: bool = False,
     ) -> int:
         """Remove expired date directories and temporary files once per day."""
-        current = today or datetime.now(SHANGHAI_TZ).date()
+        current = today or datetime.now(self.timezone).date()
         if not force and self._last_cleanup_date == current:
             return 0
 

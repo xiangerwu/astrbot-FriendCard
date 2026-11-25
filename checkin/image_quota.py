@@ -2,6 +2,8 @@
 from copy import copy
 import inspect
 from types import MethodType
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from astrbot.api import logger
 
@@ -9,9 +11,14 @@ PLUGIN = "astrbot_plugin_image_generation"
 
 
 class ImageQuotaLink:
-    def __init__(self, context, store):
+    def __init__(self, context, store, timezone="Asia/Taipei"):
         self.context, self.store = context, store
+        self.timezone = ZoneInfo(timezone)
         self.manager = self.original = self.wrapper = None
+        self.original_today = self.today_wrapper = None
+
+    def today(self):
+        return datetime.now(self.timezone).date().isoformat()
 
     def install(self):
         metadata = self.context.get_registered_star(PLUGIN)
@@ -41,6 +48,9 @@ class ImageQuotaLink:
             return original.__func__(shadow, user_id, **kwargs)
 
         self.manager, self.original = manager, original
+        self.original_today = manager._today
+        self.today_wrapper = self.today
+        manager._today = self.today_wrapper
         self.wrapper = MethodType(with_purchased_quota, manager)
         manager.check_rate_limit = self.wrapper
         return True
@@ -48,7 +58,10 @@ class ImageQuotaLink:
     def close(self):
         if self.manager is not None and self.manager.check_rate_limit is self.wrapper:
             self.manager.check_rate_limit = self.original
+        if self.manager is not None and self.manager._today is self.today_wrapper:
+            self.manager._today = self.original_today
         self.manager = self.original = self.wrapper = None
+        self.original_today = self.today_wrapper = None
 
     def purchase_context(self, event):
         if not self.install():
@@ -69,9 +82,9 @@ class ImageQuotaLink:
         return scope, manager._today()
 
 
-def quota_status(context, enabled: bool) -> dict:
+def quota_status(context, enabled: bool, timezone="Asia/Taipei") -> dict:
     result = {"plugin": PLUGIN, "enabled": enabled, "connected": False,
-              "daily_limit_enabled": False, "daily_limit": None}
+              "daily_limit_enabled": False, "daily_limit": None, "timezone": timezone}
     if not enabled:
         return result
     try:

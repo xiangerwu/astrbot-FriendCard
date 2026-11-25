@@ -23,17 +23,17 @@ from .checkin.network import normalize_proxy_url
 from .checkin.shop import CheckinShopMixin
 from .checkin.migration import copy_legacy_database, snapshot_digest
 from .checkin.manager_api import ManagerApi
-from .checkin.discord_shop import handle_shop
+from .checkin.discord_shop import handle_shop, handle_shop_button
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.4.0"
+PLUGIN_VERSION = "v0.5.2"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 
 
 class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShopMixin, CheckinArtworkMixin, Star):
-    _CONFIG_GROUP_KEYS = ("checkin_basic", "checkin_shop", "checkin_omnidraw", "runtime")
+    _CONFIG_GROUP_KEYS = ("general", "checkin_basic", "checkin_shop", "checkin_omnidraw", "runtime")
 
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context, config)
@@ -69,10 +69,12 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
                 self._cfg_str("checkin_affection_source", "搭配其他插件"),
                 self._cfg_str("checkin_affection_plugin", "Favour Ultra"),
             )
-            self.checkin_store = await asyncio.to_thread(CheckinStore, self.data_dir, bridge)
-            self.image_quota = ImageQuotaLink(self.context, self.checkin_store)
+            zone = self._cfg_str("checkin_shop_timezone", "Asia/Taipei")
+            self.checkin_store = await asyncio.to_thread(CheckinStore, self.data_dir, bridge, zone)
+            self.image_quota = ImageQuotaLink(self.context, self.checkin_store,
+                self._cfg_str("checkin_shop_timezone", "Asia/Taipei"))
             self.image_quota.install()
-            self.checkin_cache = CheckinCardCache(self.data_dir / "checkin_card_cache")
+            self.checkin_cache = CheckinCardCache(self.data_dir / "checkin_card_cache", timezone=zone)
             await asyncio.to_thread(self.checkin_cache.cleanup_expired, force=True)
             self.downloader = AvatarDownloader(self.data_dir / "temp", proxy_url=self.proxy_url)
             self.holiday_calendar = HolidayCalendar(self.data_dir, plugin_version=PLUGIN_VERSION, proxy_url=self.proxy_url)
@@ -124,8 +126,19 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
     @favour_context
     async def cmd_friend_shop(self, event: AstrMessageEvent, product: str = "", quantity: str = ""):
         """查看 Embed 商店；好感／生圖 [張數] 用白飯購買。"""
-        event.stop_event()
-        yield await handle_shop(self, event, product, quantity)
+        try:
+            # The response stage drops pure Embeds; send before stopping the pipeline.
+            await event.send(await handle_shop(self, event, product, quantity))
+        finally:
+            event.stop_event()
+
+    @filter.button_action("friend_card.shop")
+    @favour_context
+    async def friend_shop_button(self, event: AstrMessageEvent):
+        try:
+            await handle_shop_button(self, event)
+        finally:
+            event.stop_event()
 
     async def migration_status(self):
         from quart import jsonify

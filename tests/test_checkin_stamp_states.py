@@ -62,9 +62,10 @@ async def test_status_card_reads_current_totals_without_checking_in(tmp_path, si
     from astrbot_plugin_friend_card.checkin.card import CardBackground
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {}
-    profile = replace(_profile(), last_checkin_date=CheckinStore.today_key() if signed else "")
+    clock_store = CheckinStore(tmp_path / "clock")
+    profile = replace(_profile(), last_checkin_date=clock_store.today_key() if signed else "")
     plugin.checkin_store = SimpleNamespace(
-        favour_bridge=None,
+        favour_bridge=None, today_key=clock_store.today_key, now_iso=clock_store.now_iso,
         get_profile=AsyncMock(return_value=profile),
         get_user_preference=AsyncMock(return_value=SimpleNamespace(current_theme_id="default")),
         get_today_record=AsyncMock(return_value=_record() if signed else None),
