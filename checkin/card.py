@@ -457,10 +457,5 @@ def _compress_artwork_for_card(
 
 
 def checkin_card_components(event, path: str) -> list:
-    from astrbot.api.message_components import File, Image
-
-    if event.get_platform_name() == "discord":
-        from .discord_shop import ShopEmbed
-        return [File(name="friend-card.png", file=path),
-                ShopEmbed(image="attachment://friend-card.png")]
+    from astrbot.api.message_components import Image
     return [Image.fromFileSystem(path)]

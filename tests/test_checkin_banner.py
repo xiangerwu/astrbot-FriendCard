@@ -59,7 +59,7 @@ def test_discord_avatar_and_default_slot(field):
 
 
 @pytest.mark.asyncio
-async def test_discord_card_uses_embed_main_image(tmp_path):
+async def test_discord_card_uses_plain_image(tmp_path):
     from astrbot_plugin_friend_card.checkin.card import checkin_card_components
     from astrbot.api.event import MessageChain
     from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
@@ -72,10 +72,7 @@ async def test_discord_card_uses_embed_main_image(tmp_path):
     content, files, view, embeds, reference = await parser._parse_to_discord(MessageChain(chain=components))
     try:
         assert not content and view is None and reference is None
-        assert len(files) == 1 and len(embeds) == 1
-        assert files[0].filename == "friend-card.png"
-        assert embeds[0].image.url == "attachment://" + files[0].filename
-        assert "thumbnail" not in embeds[0].to_dict()
+        assert len(files) == 1 and not embeds
         assert files[0].fp.read() == path.read_bytes()
     finally:
         for file in files:

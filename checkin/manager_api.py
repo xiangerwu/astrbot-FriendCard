@@ -35,6 +35,10 @@ class ManagerApi:
             ("background/upload", self.upload_background, ["POST"]),
             ("background/update", self.update_background, ["POST"]),
             ("data-export", self.export, ["GET"]),
+            ("achievements", self.achievements, ["GET"]),
+            ("achievements/patron", self.set_patron, ["POST"]),
+            ("achievements/progress", self.set_achievement_progress, ["POST"]),
+            ("achievements/member", self.set_member_achievement, ["POST"]),
         ):
             async def wrapped(handler=handler):
                 try:
@@ -138,6 +142,34 @@ class ManagerApi:
         body = await self.payload()
         result = await self.plugin.checkin_store.balance_operation(user_id=body.get("user_id"), request_id=body.get("request_id"), kind="rice", rice_delta=body.get("delta"))
         return jsonify({"success": True, **result})
+
+    async def achievements(self):
+        from .achievements import achievement_image
+        data = await self.plugin.checkin_store.achievement_data()
+        data["definitions"] = [{**d, "image": achievement_image(d["id"])} for d in data["definitions"]]
+        return jsonify({"success": True, **data})
+
+    async def set_patron(self):
+        body = await self.payload()
+        await self.plugin.checkin_store.set_patron(body.get("user_id"), body.get("enabled"))
+        return jsonify({"success": True})
+
+    async def set_achievement_progress(self):
+        body = await self.payload()
+        await self.plugin.checkin_store.set_achievement_progress(body.get("user_id"), body.get("achievement"), body.get("value"))
+        return jsonify({"success": True})
+
+    async def set_member_achievement(self):
+        from .achievements import FRIEND_ACHIEVEMENTS
+        body = await self.payload()
+        definition = next((d for d in FRIEND_ACHIEVEMENTS if d["id"] == body.get("achievement")), None)
+        if definition is None or definition["editor"] == "readonly":
+            raise ValueError("成就不存在或進度由外部來源管理")
+        if definition["id"] == "patron":
+            await self.plugin.checkin_store.set_patron(body.get("user_id"), body.get("value"))
+        else:
+            await self.plugin.checkin_store.set_achievement_progress(body.get("user_id"), definition["id"], body.get("value"))
+        return jsonify({"success": True})
 
     async def upload_background(self):
         files = await request.files

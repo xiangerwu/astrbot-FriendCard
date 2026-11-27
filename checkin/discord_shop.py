@@ -1,4 +1,7 @@
 """Discord Embed storefront; orders always travel through AstrBot command filters."""
+import math
+import time
+
 from astrbot.api import logger
 from astrbot.api.message_components import ActionRow, BaseMessageComponent, Button
 from astrbot.core.platform.sources.discord.components import DiscordEmbed, action_rows_to_discord_view
@@ -27,23 +30,32 @@ def shop_embed(title, description, fields=(), *, error=False):
                         fields=list(fields), footer="小鯨魚朋友卡 · 白飯小舖")
 
 
-async def open_shop(plugin, event):
+async def open_friend_card(plugin, event):
     if event.get_platform_name() != "discord":
         await event.send(event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。")))
         return
+    uid = str(event.get_sender_id())
+    embed = shop_embed("🐳 小鯨魚朋友卡", "簽到領取今日獎勵、查看成就或展示自己的雙面朋友卡。農田準備中。")
+    embed.footer = "小鯨魚朋友卡"
+    menu = [embed, ActionRow(buttons=[
+        Button(id="friend_card.shop", label=label,
+            style=Button.Style.PRIMARY if index == 0 else Button.Style.DEFAULT,
+            action=Button.CallbackAction(data={"uid": uid, "page": page, "action": action}))
+        for index, (label, action, page) in enumerate((
+            ("簽到", "checkin", 0), ("商店", "open", 0),
+            ("成就", "achievements", 1), ("農田", "unavailable", 2),
+            ("展示", "display", 0)))
+    ])]
     if event.is_slash_command():
         interaction = event.message_obj.raw_message
         # AstrBot defers slash commands publicly. Consume that first response
         # without personal data, remove it, then create a new ephemeral followup.
-        await interaction.followup.send(content="正在開啟私人商店…", wait=True)
+        await interaction.followup.send(content="正在開啟朋友卡…", wait=True)
         await interaction.delete_original_response()
-        result = await handle_shop(plugin, event, "", "")
-        await send_private_page(interaction, result.chain)
+        await send_private_page(interaction, menu)
     else:
         # Plain messages have no interaction token; this launcher contains no balance.
-        await event.send(event.chain_result([ActionRow(buttons=[Button(
-            id="friend_card.shop", label="開啟私人商店", style=Button.Style.PRIMARY,
-            action=Button.CallbackAction(data={"uid": str(event.get_sender_id()), "page": 0, "action": "open"}))])]))
+        await event.send(event.chain_result(menu))
 
 
 async def send_private_page(interaction, chain):
@@ -148,12 +160,43 @@ async def handle_shop_button(plugin, event):
     interaction = event.message_obj.raw_message
     data = event.get_button_interaction().data
     if not isinstance(data, dict) or data.get("uid") != str(event.get_sender_id()):
-        await interaction.followup.send("這是另一位朋友的商店，輸入 /商店 開啟自己的頁面。", ephemeral=True)
+        await interaction.followup.send("這是另一位朋友的商店，輸入 /朋友卡 開啟自己的頁面。", ephemeral=True)
         return
     page = data.get("page")
     action = data.get("action")
+    if action in ("checkin", "display") and type(page) is int and page == 0:
+        uid = str(event.get_sender_id())
+        if not hasattr(plugin, "_card_button_cooldowns"):
+            plugin._card_button_cooldowns = {}
+        cooldowns = plugin._card_button_cooldowns
+        now = time.monotonic()
+        deadline = cooldowns.get(uid, 0)
+        if deadline is None or deadline > now:
+            notice = "卡片正在處理，請稍候。" if deadline is None else f"請等 {math.ceil(deadline - now)} 秒後再使用簽到／展示。"
+            await interaction.followup.send(notice, ephemeral=True)
+            return
+        # Shared across menus and actions; claim before the first await.
+        for key, expiry in list(cooldowns.items()):
+            if expiry is not None and expiry <= now:
+                del cooldowns[key]
+        cooldowns[uid] = None
+        try:
+            results = plugin._handle_checkin(event) if action == "checkin" else plugin._handle_checkin_status(event, image_only=True)
+            async for result in results:
+                await event.send(result)
+        finally:
+            cooldowns[uid] = time.monotonic() + 60
+        return
+    if action in ("achievements", "unavailable") and type(page) is int and page == 1:
+        from .achievements import FRIEND_ACHIEVEMENTS
+        text = "\n\n".join(f"{d['name']} [{d['description']}]\n（{d['rule']}）" for d in FRIEND_ACHIEVEMENTS)
+        await interaction.followup.send(text, ephemeral=True)
+        return
+    if action == "unavailable" and type(page) is int and page == 2:
+        await interaction.followup.send("農田尚未開放，敬請期待。", ephemeral=True)
+        return
     if type(page) is not int or page not in (0, 1, 2) or action not in ("open", "page", "buy"):
-        await interaction.followup.send("商店按鈕資料無效，請重新開啟 /商店。", ephemeral=True)
+        await interaction.followup.send("商店按鈕資料無效，請重新開啟 /朋友卡。", ephemeral=True)
         return
     if action == "open":
         result = await handle_shop(plugin, event, "", "")
@@ -161,7 +204,7 @@ async def handle_shop_button(plugin, event):
         return
     if not interaction.message.flags.ephemeral:
         # Old public storefronts must never refresh balances or accept purchases.
-        await interaction.followup.send("這是舊版公開商店，請重新使用 /商店 開啟私人頁面。", ephemeral=True)
+        await interaction.followup.send("這是舊版公開商店，請重新使用 /朋友卡 開啟私人頁面。", ephemeral=True)
         return
     current = await shop_page(plugin, event, page)
     if action == "buy":

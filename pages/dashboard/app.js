@@ -1,6 +1,6 @@
 const bridge = window.AstrBotPluginPage;
 const $ = id => document.getElementById(id);
-let data = null, settings = null, selectedMember = null, pendingRice = null;
+let data = null, settings = null, selectedMember = null, pendingRice = null, achievementMembers = [], achievementDefinitions = [];
 const number = n => Number(n).toLocaleString("zh-TW");
 
 function notice(message, error = false) {
@@ -89,10 +89,80 @@ function renderFields(target, groups) {
     $(target).append(label);
   }
 }
+async function loadAchievements() {
+  const result = check(await bridge.apiGet("achievements"));
+  const selected = $("achievementKind").value;
+  achievementMembers = result.members; achievementDefinitions = result.definitions;
+  $("achievementKind").replaceChildren();
+  for (const definition of achievementDefinitions) {
+    const option = document.createElement("option"); option.value = definition.id; option.textContent = definition.name;
+    $("achievementKind").append(option);
+  }
+  if (achievementDefinitions.some(d => d.id === selected)) $("achievementKind").value = selected;
+  $("achievementUsers").replaceChildren();
+  for (const member of achievementMembers) {
+    const option = document.createElement("option"); option.value = member.user_id; option.label = member.username;
+    $("achievementUsers").append(option);
+  }
+  renderAchievements();
+}
+function renderAchievements() {
+  const definition = achievementDefinitions.find(d => d.id === $("achievementKind").value);
+  $("achievementForm").hidden = !definition || definition.editor === "readonly";
+  $("achievementName").textContent = definition?.name ?? "尚無成就";
+  $("achievementDescription").textContent = definition?.description ?? "";
+  $("achievementRule").textContent = definition?.rule ?? "";
+  $("achievementImage").hidden = !definition?.image;
+  $("achievementImage").src = definition?.image || "";
+  $("achievementImage").alt = definition?.name || "";
+  const search = $("achievementSearch").value.toLowerCase(), filter = $("achievementFilter").value;
+  rows("achievementsBody", definition ? achievementMembers.filter(member => {
+    const state = member.achievements[definition.id];
+    return `${member.username} ${member.user_id}`.toLowerCase().includes(search) &&
+      (filter === "all" || state.unlocked === (filter === "unlocked"));
+  }) : [], 4, (tr, member) => {
+    const state = member.achievements[definition.id];
+    cell(tr, member.username, member.user_id);
+    cell(tr, definition.editor === "boolean" ? (state.value ? "已授予" : "未授予") : `${number(state.value)}／${number(definition.threshold)} ${definition.unit}`);
+    cell(tr, state.unlocked ? definition.permanent ? "永久持有" : "已取得" : "未取得");
+    const td = cell(tr, "");
+    if (definition.editor === "readonly") { td.textContent = "由來源管理"; return; }
+    const button = document.createElement("button"); button.textContent = "調整進度";
+    button.addEventListener("click", () => { $("achievementUser").value = member.user_id; updateAchievementEditor(); $("achievementForm").scrollIntoView({block:"center"}); }); td.append(button);
+  });
+  updateAchievementEditor();
+}
+function updateAchievementEditor() {
+  const definition = achievementDefinitions.find(d => d.id === $("achievementKind").value);
+  if (!definition) return;
+  const member = achievementMembers.find(m => m.user_id === $("achievementUser").value.trim());
+  const state = member?.achievements[definition.id];
+  $("achievementBooleanField").hidden = definition.editor !== "boolean";
+  $("achievementNumberField").hidden = definition.editor !== "number";
+  $("achievementValue").required = definition.editor === "number";
+  $("achievementValue").max = definition.threshold;
+  $("achievementValue").value = Math.min(definition.threshold, state?.value ?? 0);
+  $("achievementBoolean").value = String(Boolean(state?.value));
+  $("achievementHint").textContent = `${definition.rule}${definition.permanent ? "；已取得後永久保留。" : ""}`;
+}
+$("achievementKind").addEventListener("change", renderAchievements);
+$("achievementSearch").addEventListener("input", renderAchievements);
+$("achievementFilter").addEventListener("change", renderAchievements);
+$("achievementUser").addEventListener("input", updateAchievementEditor);
+$("achievementForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const definition = achievementDefinitions.find(d => d.id === $("achievementKind").value);
+  const body = {user_id: $("achievementUser").value.trim(), achievement: definition.id,
+    value: definition.editor === "boolean" ? $("achievementBoolean").value === "true" : Number($("achievementValue").value)};
+  busy(event.submitter, async () => {
+    check(await bridge.apiPost("achievements/member", body));
+    notice("進度已儲存，已依規則更新成就狀態。"); await loadAchievements();
+  });
+});
 async function loadData() { data = check(await bridge.apiGet("manager")); renderData(); }
 async function loadSettings() { settings = check(await bridge.apiGet("settings")); renderFields("generalFields", ["general"]); renderFields("basicFields", ["checkin_basic"]); renderFields("shopFields", ["checkin_shop", "checkin_omnidraw"]); }
 async function refresh() {
-  const results = await Promise.allSettled([loadData(), loadSettings()]);
+  const results = await Promise.allSettled([loadData(), loadSettings(), loadAchievements()]);
   const errors = results.filter(r => r.status === "rejected").map(r => r.reason.message);
   if (errors.length) notice(errors.join("；"), true);
 }

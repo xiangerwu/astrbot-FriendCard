@@ -20,7 +20,7 @@
 <div class="back-veil"></div>
 <section class="achievements" aria-label="五個預留成就欄位">
 <h2>成就</h2><div class="achievement-slots">
-{% for slot in range(5) %}<svg class="achievement-slot" viewBox="0 0 110 128" role="img" aria-label="預留成就欄位 {{ slot + 1 }}"><polygon points="55,3 107,33 107,95 55,125 3,95 3,33"/></svg>{% endfor %}
+{% for slot in range(5) %}{% set badge = friend_achievements[slot] if friend_achievements and slot < friend_achievements|length else none %}{% if badge and badge.image %}<div class="achievement-slot" data-achievement="{{ badge.id }}"><img class="achievement-badge" src="{{ badge.image }}" alt="{{ badge.name }}"></div>{% else %}<svg class="achievement-slot" viewBox="0 0 110 128" role="img" aria-label="{{ badge.name if badge else '預留成就欄位 ' ~ (slot + 1) }}"><polygon points="55,3 107,33 107,95 55,125 3,95 3,33"/></svg>{% endif %}{% endfor %}
 </div></section>
 <section class="farm-preview"><h2>農地等級</h2><span>（未來功能）</span>
 <svg class="construction" viewBox="0 0 260 165" role="img" aria-label="施工圖示">

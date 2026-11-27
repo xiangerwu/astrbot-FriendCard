@@ -91,6 +91,29 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
         app.add_url_rule(route, str(index), handler, methods=methods)
     client = app.test_client()
     prefix = f"/{PLUGIN}"
+    response = await client.post(prefix + "/achievements/patron", json={"user_id": "123", "enabled": True})
+    assert response.status_code == 200
+    response = await client.get(prefix + "/achievements")
+    assert (await response.get_json())["members"][0]["patron"] is True
+    response = await client.post(prefix + "/achievements/progress", json={"user_id": "123", "achievement": "ciallo", "value": 9})
+    assert response.status_code == 200
+    response = await client.get(prefix + "/achievements")
+    assert (await response.get_json())["members"][0]["ciallo_count"] == 9
+    response = await client.post(prefix + "/achievements/progress", json={"user_id": "123", "achievement": "friendly", "value": 150})
+    assert response.status_code == 400
+    response = await client.post(prefix + "/achievements/member", json={"user_id": "123", "achievement": "patron", "value": False})
+    assert response.status_code == 200
+    response = await client.post(prefix + "/achievements/member", json={"user_id": "123", "achievement": "ciallo", "value": 8})
+    assert response.status_code == 200
+    response = await client.get(prefix + "/achievements")
+    achievements = (await response.get_json())["members"][0]["achievements"]
+    assert achievements["patron"] == {"value": False, "unlocked": False}
+    assert achievements["ciallo"] == {"value": 8, "unlocked": False}
+    for achievement in ("friendly", "unknown"):
+        response = await client.post(prefix + "/achievements/member", json={"user_id": "123", "achievement": achievement, "value": 150})
+        assert response.status_code == 400
+    response = await client.post(prefix + "/achievements/patron", json={"user_id": "123", "enabled": "true"})
+    assert response.status_code == 400
     response = await client.get(prefix + "/manager")
     assert (await response.get_json())["members"][0]["username"] == "<script>朋友</script>"
     invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": -1}}})

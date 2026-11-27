@@ -23,7 +23,7 @@ class ManagementStoreMixin:
     def _init_management_schema(self):
         with closing(self._connect()) as conn:
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='friend_card_manager_schema'").fetchone():
-                if conn.execute("SELECT version FROM friend_card_manager_schema").fetchone()[0] != 1:
+                if conn.execute("SELECT version FROM friend_card_manager_schema").fetchone()[0] not in (1, 2, 3):
                     raise RuntimeError("不支援的朋友卡管理資料版本")
                 return
             if Path(self._db_path).stat().st_size > 100_000_000:
@@ -46,6 +46,53 @@ class ManagementStoreMixin:
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL,
                     filename TEXT NOT NULL, created_at TEXT NOT NULL
                 );
+                COMMIT;
+            """)
+
+    def _init_achievement_schema(self):
+        with closing(self._connect()) as conn:
+            if conn.execute("SELECT version FROM friend_card_manager_schema").fetchone()[0] >= 2:
+                return
+            if self._db_path.stat().st_size > 100_000_000:
+                raise RuntimeError("資料庫超過 100 MB，請先確認成就升級備份方式")
+            backup = self._db_path.with_name("checkin.before-manager-v2.sqlite3")
+            if not backup.exists():
+                with closing(sqlite3.connect(backup)) as target:
+                    conn.backup(target)
+            conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE friend_card_patrons (
+                    user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE friend_card_ciallo (
+                    user_id TEXT NOT NULL, message_key TEXT NOT NULL,
+                    created_at TEXT NOT NULL, PRIMARY KEY(user_id, message_key)
+                );
+                UPDATE friend_card_manager_schema SET version=2;
+                COMMIT;
+            """)
+
+    def _init_achievement_progress_schema(self):
+        with closing(self._connect()) as conn:
+            if conn.execute("SELECT version FROM friend_card_manager_schema").fetchone()[0] == 3:
+                return
+            if self._db_path.stat().st_size > 100_000_000:
+                raise RuntimeError("資料庫超過 100 MB，請先確認成就進度升級備份方式")
+            backup = self._db_path.with_name("checkin.before-manager-v3.sqlite3")
+            if not backup.exists():
+                with closing(sqlite3.connect(backup)) as target:
+                    conn.backup(target)
+            conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE friend_card_achievement_progress (
+                    user_id TEXT PRIMARY KEY, streak_days INTEGER,
+                    streak_date TEXT NOT NULL DEFAULT '',
+                    ciallo_offset INTEGER NOT NULL DEFAULT 0,
+                    ciallo_unlocked INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
+                UPDATE friend_card_manager_schema SET version=3;
                 COMMIT;
             """)
 
@@ -155,7 +202,10 @@ class ManagementStoreMixin:
 
     def _export_manager_data_sync(self):
         with closing(self._connect()) as conn:
-            return {"version": 1,
+            return {"version": 3,
+                "achievement_progress": [dict(r) for r in conn.execute("SELECT * FROM friend_card_achievement_progress ORDER BY user_id")],
+                "patrons": [dict(r) for r in conn.execute("SELECT * FROM friend_card_patrons ORDER BY user_id")],
+                "ciallo": [dict(r) for r in conn.execute("SELECT * FROM friend_card_ciallo ORDER BY user_id,message_key")],
                 "operations": [dict(r) for r in conn.execute("SELECT * FROM friend_card_operations ORDER BY created_at")],
                 "backgrounds": [dict(r) for r in conn.execute("SELECT * FROM friend_card_backgrounds ORDER BY created_at")]}
 

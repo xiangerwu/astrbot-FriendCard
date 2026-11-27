@@ -40,6 +40,17 @@ PLUGIN_NAME = "astrbot_plugin_friend_card"
 class CheckinArtworkMixin:
     """Prepare optional local artwork and render friend cards."""
 
+    def _friend_card_achievements(self, user_id):
+        from .achievements import FRIEND_ACHIEVEMENTS, achievement_image
+        store = getattr(self, "checkin_store", None)
+        if store is None:
+            return []
+        members = store._achievement_data_sync(str(user_id))["members"]
+        states = members[0]["achievements"] if members else {}
+        return [{"id": d["id"], "name": d["name"],
+                 "image": achievement_image(d["id"]) if states.get(d["id"], {}).get("unlocked") else ""}
+                for d in FRIEND_ACHIEVEMENTS]
+
     async def _prepare_checkin_card_data(
         self,
         event: AstrMessageEvent,
@@ -71,7 +82,7 @@ class CheckinArtworkMixin:
                 )
             finally:
                 cleanup(path)
-        return await asyncio.to_thread(
+        data = await asyncio.to_thread(
             build_checkin_card_data,
             checkin_state=getattr(event, "get_extra", lambda *_: "signed")(
                 "friend_card_checkin_state", "signed"
@@ -83,6 +94,8 @@ class CheckinArtworkMixin:
             background=background,
             user_title=user_title,
         )
+        data["friend_achievements"] = await asyncio.to_thread(self._friend_card_achievements, profile.user_id)
+        return data
 
     async def _render_checkin_card(
         self,

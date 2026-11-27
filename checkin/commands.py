@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from html import escape
 
 from astrbot.api import logger
-from astrbot.api.all import Plain
+from astrbot.api.all import Plain, Image
 from astrbot.api.event import AstrMessageEvent
 
 from .card import checkin_card_components
@@ -237,7 +237,7 @@ class CheckinCommandMixin:
             )
             return event.plain_result(tw_output("签到失败，请稍后再试"))
 
-    async def _handle_checkin_status(self, event: AstrMessageEvent):
+    async def _handle_checkin_status(self, event: AstrMessageEvent, *, image_only=False):
         if not self._cfg_bool("checkin_enabled", True):
             yield event.plain_result(tw_output("签到功能已关闭"))
             return
@@ -344,7 +344,8 @@ class CheckinCommandMixin:
                     preferred_tier=preferred_tier,
                 )
                 path = str(rendered)
-            await event.send(event.chain_result(checkin_card_components(event, path)))
+            components = [Image.fromFileSystem(path)] if image_only else checkin_card_components(event, path)
+            await event.send(event.chain_result(components))
             return
         except Exception as exc:
             logger.warning(

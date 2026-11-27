@@ -428,7 +428,8 @@ class CheckinApplicationMixin:
         view_model.update(
             {
                 "render_tier": spec.name,
-                "resource_version": 26,
+                "resource_version": 30,
+                "friend_achievements": self._friend_card_achievements(profile.user_id),
                 "render_quality": CHECKIN_JPEG_QUALITY,
                 "background_quality": background.quality or spec.background_quality,
             }

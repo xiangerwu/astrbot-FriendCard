@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_fork_has_independent_identity_and_no_removed_runtime_modules():
     main = importlib.import_module("astrbot_plugin_friend_card.main")
     assert main.PLUGIN_NAME == "astrbot_plugin_friend_card"
-    assert main.PLUGIN_VERSION == "v0.7.5"
+    assert main.PLUGIN_VERSION == "v0.7.15"
     assert "discord" in (ROOT / "metadata.yaml").read_text(encoding="utf-8")
     for directory in ("pixiv", "tools", "plugin_api"):
         assert not (ROOT / directory).exists()
@@ -87,7 +87,9 @@ async def test_initialized_plugin_signin_duplicate_status_and_shutdown(tmp_path,
     )
     try:
         await plugin.initialize()
-        assert [item async for item in plugin.cmd_checkin(event)] == []
+        event.message_obj = SimpleNamespace(raw_message=SimpleNamespace())
+        event.get_button_interaction = lambda: SimpleNamespace(data={"uid": "123", "page": 0, "action": "checkin"})
+        await plugin.friend_shop_button(event)
         first = await plugin.checkin_store.get_profile("123")
         assert 63.05 <= first.affection <= 63.5 and first.total_days == 1
         assert [item async for item in plugin.cmd_checkin(event)] == []
@@ -98,6 +100,14 @@ async def test_initialized_plugin_signin_duplicate_status_and_shutdown(tmp_path,
         assert [data["checkin_stamp"] for data in rendered] == ["已簽到", "今日已簽到"]
         # Status reuses the duplicate card already rendered for today's record.
         assert event.send.await_args_list[1].args == event.send.await_args_list[2].args
+        before_display = await plugin.checkin_store.export_snapshot()
+        plugin._card_button_cooldowns["123"] = 0
+        event.get_button_interaction = lambda: SimpleNamespace(data={"uid": "123", "page": 0, "action": "display"})
+        await plugin.friend_shop_button(event)
+        from astrbot.api.message_components import Image as ImageComponent
+        displayed = event.send.await_args.args[0]
+        assert len(displayed) == 1 and isinstance(displayed[0], ImageComponent)
+        assert await plugin.checkin_store.export_snapshot() == before_display
         await plugin.checkin_store.balance_operation(user_id="123", request_id="manager-rice-001", kind="rice", rice_delta=20)
         assert [item async for item in plugin.cmd_checkin(event)] == []
         assert len(rendered) == 3

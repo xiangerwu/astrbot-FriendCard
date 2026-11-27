@@ -23,11 +23,11 @@ from .checkin.network import normalize_proxy_url
 from .checkin.shop import CheckinShopMixin
 from .checkin.migration import copy_legacy_database, snapshot_digest
 from .checkin.manager_api import ManagerApi
-from .checkin.discord_shop import open_shop, handle_shop_button
+from .checkin.discord_shop import open_friend_card, handle_shop_button
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.7.5"
+PLUGIN_VERSION = "v0.7.15"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 
@@ -124,14 +124,27 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
         if metadata.name == IMAGE_PLUGIN and self.image_quota is not None:
             self.image_quota.install()
 
-    @filter.command("商店", alias={"簽到商店", "签到商店"})
+    @filter.command("朋友卡")
     @favour_context
-    async def cmd_friend_shop(self, event: AstrMessageEvent):
-        """開啟僅本人可見的商店，使用按鈕購買。"""
+    async def cmd_friend_card(self, event: AstrMessageEvent):
+        """開啟朋友卡入口，選擇商店、成就或農田。"""
         try:
-            await open_shop(self, event)
+            await open_friend_card(self, event)
         finally:
             event.stop_event()
+
+    @filter.event_message_type(filter.EventMessageType.ALL, priority=1)
+    async def track_ciallo(self, event: AstrMessageEvent):
+        """Count received human greetings without replying or consuming the event."""
+        raw = event.message_obj.raw_message
+        if getattr(getattr(raw, "author", None), "bot", False):
+            return
+        if str(event.get_sender_id()) == str(event.get_self_id()):
+            return
+        message_id = str(getattr(event.message_obj, "message_id", "") or "")
+        if message_id and self.checkin_store is not None:
+            await self.checkin_store.count_ciallo(str(event.get_sender_id()),
+                f"{event.get_platform_name()}:{event.get_group_id()}:{message_id}", event.message_str)
 
     @filter.button_action("friend_card.shop")
     @favour_context

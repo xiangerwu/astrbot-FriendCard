@@ -1,4 +1,5 @@
 import asyncio
+import time
 import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,6 +10,42 @@ import pytest
 from astrbot_plugin_friend_card.main import FriendCardPlugin
 from astrbot_plugin_friend_card.checkin.store import CheckinStore
 from astrbot_plugin_friend_card.checkin.image_quota import ImageQuotaLink
+
+
+@pytest.mark.asyncio
+async def test_card_buttons_share_cooldown_across_actions_and_menus(monkeypatch):
+    from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = []
+    async def render(e, **kwargs):
+        calls.append(e.get_sender_id())
+        entered.set()
+        await release.wait()
+        yield "card image"
+    plugin = SimpleNamespace(_handle_checkin=render, _handle_checkin_status=render)
+    def click(action="display", uid="123"):
+        e = event(uid=uid)
+        e.message_obj.raw_message = SimpleNamespace(followup=SimpleNamespace(send=AsyncMock()))
+        e.get_button_interaction = lambda: SimpleNamespace(data={"uid":uid,"page":0,"action":action})
+        return e
+    first, repeated = click(), click("checkin")
+    task = asyncio.create_task(handle_shop_button(plugin, first))
+    await entered.wait()
+    second = asyncio.create_task(handle_shop_button(plugin, repeated))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(task, second)
+    assert calls == ["123"]
+    assert repeated.send.await_count == 0
+    assert repeated.message_obj.raw_message.followup.send.await_args.kwargs["ephemeral"]
+    another_menu = click()
+    await handle_shop_button(plugin, another_menu)
+    assert calls == ["123"]
+    await handle_shop_button(plugin, click(uid="456"))
+    assert calls == ["123", "456"]
+    plugin._card_button_cooldowns["123"] = time.monotonic() - 1
+    await handle_shop_button(plugin, click())
+    assert calls == ["123", "456", "123"]
 
 
 @pytest.fixture(autouse=True)
@@ -223,7 +260,7 @@ async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
 
     class Handler:
         async def process(self, event):
-            async for result in call_handler(event, plugin.cmd_friend_shop):
+            async for result in call_handler(event, plugin.cmd_friend_card):
                 yield result
 
     scheduler = object.__new__(PipelineScheduler)
@@ -231,8 +268,8 @@ async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
     await scheduler._process_stages(e)
     e.send.assert_awaited_once()
     transport.interaction_followup_webhook.send.assert_awaited_once()
-    assert "embeds" not in transport.interaction_followup_webhook.send.await_args.kwargs
-    assert transport.interaction_followup_webhook.send.await_args.kwargs["view"].children[0].label == "開啟私人商店"
+    assert transport.interaction_followup_webhook.send.await_args.kwargs["embeds"][0].title == "🐳 小鯨魚朋友卡"
+    assert transport.interaction_followup_webhook.send.await_args.kwargs["view"].children[0].label == "簽到"
     assert e.stopped
     assert e.get_result() is None
 
@@ -336,7 +373,7 @@ async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments()
     from astrbot.core.message.message_event_result import MessageEventResult
     from astrbot.core.platform.button_interaction import decode_button_callback
     from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
-    assert list(inspect.signature(FriendCardPlugin.cmd_friend_shop).parameters) == ["self", "event"]
+    assert list(inspect.signature(FriendCardPlugin.cmd_friend_card).parameters) == ["self", "event"]
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {"checkin_affection_price": 100, "checkin_affection_amount": 0.1, "checkin_affection_product_enabled": True}
     plugin.checkin_store = SimpleNamespace(favour_bridge=None,
@@ -354,7 +391,8 @@ async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments()
         else:
             assert steps == ["public_placeholder", "deleted"]
             assert kwargs["ephemeral"] is True
-            assert "138" in kwargs["embed"].description
+            assert "138" not in kwargs["embed"].description
+            assert [b.label for b in kwargs["view"].children] == ["簽到", "商店", "成就", "農田", "展示"]
             steps.append("private_shop")
 
     async def delete():
@@ -364,19 +402,19 @@ async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments()
     raw = SimpleNamespace(followup=SimpleNamespace(send=AsyncMock(side_effect=followup)),
         delete_original_response=AsyncMock(side_effect=delete))
     e.message_obj.raw_message = raw
-    await plugin.cmd_friend_shop(e)
+    await plugin.cmd_friend_card(e)
     assert steps == ["public_placeholder", "deleted", "private_shop"]
     e.send.assert_not_called()
     plugin.checkin_store.balance_operation.assert_not_called()
 
     # Ordinary text can only expose a balance-free launcher; its click opens a private page.
     e.is_slash_command = lambda: False
-    await plugin.cmd_friend_shop(e)
+    await plugin.cmd_friend_card(e)
     launcher = e.send.await_args.args[0]
     from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
     parsed = await DiscordPlatformEvent._parse_to_discord(None, launcher)
-    assert parsed[3] == []
-    action, data = decode_button_callback(parsed[2].children[0].custom_id)
+    assert parsed[3][0].title == "🐳 小鯨魚朋友卡"
+    action, data = decode_button_callback(parsed[2].children[1].custom_id)
     assert action == "friend_card.shop" and data["action"] == "open"
     e.get_button_interaction = lambda: SimpleNamespace(data=data)
     raw.followup.send = AsyncMock()
@@ -384,3 +422,24 @@ async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments()
     assert raw.followup.send.await_args.kwargs["ephemeral"] is True
     assert "138" in raw.followup.send.await_args.kwargs["embed"].description
     plugin.checkin_store.balance_operation.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page,action", [(1,"achievements"),(1,"unavailable"),(2,"unavailable")])
+async def test_achievement_and_farm_buttons_never_access_balances(page, action):
+    from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+    e = event()
+    raw = SimpleNamespace(followup=SimpleNamespace(send=AsyncMock()))
+    e.message_obj.raw_message = raw
+    e.get_button_interaction = lambda: SimpleNamespace(data={"uid": "123", "page": page, "action": action})
+    await handle_shop_button(SimpleNamespace(), e)
+    raw.followup.send.assert_awaited_once()
+    assert raw.followup.send.await_args.kwargs["ephemeral"] is True
+    text = raw.followup.send.await_args.args[0]
+    if page == 1:
+        from astrbot_plugin_friend_card.checkin.achievements import FRIEND_ACHIEVEMENTS
+        for d in FRIEND_ACHIEVEMENTS:
+            assert d["name"] in text and f"[{d['description']}]" in text and d["rule"] in text
+        assert "embed" not in raw.followup.send.await_args.kwargs
+    else:
+        assert "尚未開放" in text
