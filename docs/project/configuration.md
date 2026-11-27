@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `checkin_enabled` | bool | `true` | 啟用簽到與狀態指令。 |
 | `checkin_bot_name` | string | `小鯨魚` | 朋友卡顯示的角色名稱。 |
-| `checkin_card_quality_tier` | enum | `省流量` | `省流量` 輸出 1800×945；`清晰` 輸出 2340×1228；`极致` 輸出 3240×1701。三檔使用同一版型並縮放。 |
+| `checkin_card_quality_tier` | enum | `省流量` | `省流量` 輸出 3080×945；`清晰` 輸出 4004×1229；`极致` 輸出 5544×1701。三檔使用同一版型並縮放。 |
 | `checkin_avatar_enabled` | bool | `true` | 嘗試下載並顯示使用者頭像；失敗時使用內建佔位圖。 |
 | `checkin_greeting_mode` | enum | `local` | 可選 `local`、`hitokoto`、`ai`；遠端或模型失敗後回退本地文案。 |
 | `checkin_hitokoto_categories` | list | `["全部"]` | 一言 API 可使用的繁體分類；既有簡體值仍對應相同 API 分類。 |
@@ -18,7 +18,7 @@
 | `checkin_ai_greeting_timeout` | float | `8.0` | 模型問候逾時，範圍 1–30 秒。 |
 | `checkin_custom_background` | string | 空 | 可選的本機背景路徑；留空使用隨插件提供的橫幅。 |
 
-朋友卡本體為 1500×945，左右各有 150 px 透明留白，完整畫布 1800×945，省流量尺寸為 1800×945。清晰與 `极致` 依同一模板放大；圓角外保持透明。
+朋友卡本體為 1500×945，正反面並排，中間 80 px 透明間距，完整畫布 3080×945，省流量尺寸為 3080×945。清晰與 `极致` 依同一模板放大；圓角外保持透明。
 
 ## 商店設定（`checkin_shop`）
 

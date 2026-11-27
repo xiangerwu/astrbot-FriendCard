@@ -43,7 +43,7 @@ async def test_failed_write_card_has_no_invented_balance_and_falls_back_to_text(
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {}
     path = tmp_path / "failure.png"
-    Image.new("RGBA", (1800, 945), (255, 255, 255, 0)).save(path)
+    Image.new("RGBA", (3080, 945), (255, 255, 255, 0)).save(path)
     plugin._render_checkin_card = AsyncMock(return_value=str(path))
     event = SimpleNamespace(get_platform_name=lambda: "aiocqhttp", get_sender_name=lambda: "測試朋友", chain_result=lambda chain: chain, plain_result=lambda text: text)
     result = await plugin._checkin_failure_result(event)
@@ -73,7 +73,7 @@ async def test_status_card_reads_current_totals_without_checking_in(tmp_path, si
     )
     plugin._prepare_checkin_background = AsyncMock(return_value=CardBackground(mode="custom"))
     path = tmp_path / "status.png"
-    Image.new("RGBA", (1800, 945)).save(path)
+    Image.new("RGBA", (3080, 945)).save(path)
     plugin._render_checkin_card_with_fallback = AsyncMock(return_value=(path, "省流量"))
     state = {}
     event = SimpleNamespace(get_platform_name=lambda: "discord", get_sender_id=lambda: profile.user_id, get_sender_name=lambda: "朋友", set_extra=state.__setitem__, chain_result=lambda value: value, send=AsyncMock())

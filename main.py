@@ -27,7 +27,7 @@ from .checkin.discord_shop import open_shop, handle_shop_button
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.7.4"
+PLUGIN_VERSION = "v0.7.5"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 

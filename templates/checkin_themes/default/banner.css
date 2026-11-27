@@ -1,7 +1,7 @@
 @font-face{font-family:BannerTC;src:url("data:font/woff2;base64,__CHECKIN_CARD_FONT_DATA__") format("woff2");font-display:block;font-weight:700}
 *{box-sizing:border-box}
-html,body{background:transparent;margin:0;width:1800px;height:945px;overflow:hidden;font-family:BannerTC,sans-serif;color:#244b65}
-.banner{transform:scale(1.875);transform-origin:top left;position:relative;left:150px;width:800px;height:504px;overflow:hidden;background:#eef8ff;border:2px solid #a4c7da;border-radius:30px}
+html,body{background:transparent;margin:0;width:3080px;height:945px;overflow:hidden;font-family:BannerTC,sans-serif;color:#244b65}
+.banner{transform:scale(1.875);transform-origin:top left;position:absolute;left:0;width:800px;height:504px;overflow:hidden;background:#eef8ff;border:2px solid #a4c7da;border-radius:30px}
 .ocean,.veil{position:absolute;width:100%;height:100%;inset:0}
 .ocean{object-fit:cover;object-position:right center}
 .veil{background:linear-gradient(90deg,rgba(255,255,255,.82),rgba(244,251,255,.45))}
@@ -31,3 +31,18 @@ header{display:flex;align-items:center;gap:14px;height:48px}
 .affection-heading{display:flex;align-items:baseline;gap:16px}.relationship{padding:3px 9px;border-radius:6px;background:#edf6fbbd;line-height:24px}.greeting>span{display:block;line-height:24px}
 
 .result.duplicate strong{font-size:26px;letter-spacing:1px;padding:5px 8px}.result.failed strong{color:#914440;border-color:#914440}.result.failed span{color:#95615e}
+
+.card-back{left:1580px}
+.card-back:after{display:none}
+.card-back .ocean{top:65px;mask-image:linear-gradient(transparent,#000 55px)}
+.back-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.65),rgba(255,255,255,.08) 65%)}
+.achievements{position:absolute;left:32px;right:32px;top:24px}
+.achievements h2,.farm-preview h2{font-size:26px;line-height:32px;margin:0;color:#285e7c}
+.achievement-slots{display:flex;justify-content:space-between;margin-top:20px}
+.achievement-slot{width:108px;height:126px;overflow:visible}
+.achievement-slot polygon{fill:none;stroke:#285e7c;stroke-width:2;stroke-dasharray:7 4;stroke-linecap:round}
+.farm-preview{position:absolute;left:28px;top:248px;width:370px;height:232px;padding:14px 18px;border:2px solid #bad2e0;border-radius:16px;background:#ffffffb8}
+.farm-preview>span{font-size:18px;color:#64879d}
+.construction{display:block;width:230px;height:112px;margin:-2px auto 0}
+.farm-preview>strong{display:block;text-align:center;font-size:23px;line-height:25px}
+.background-tier{position:absolute;right:30px;bottom:44px;font-size:27px;white-space:nowrap;color:#285e7c}

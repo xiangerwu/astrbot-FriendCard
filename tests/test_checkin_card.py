@@ -444,7 +444,7 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             plugin.checkin_cache.cache_key.call_args.kwargs["view_model"]["resource_version"],
-            25,
+            26,
         )
 
 

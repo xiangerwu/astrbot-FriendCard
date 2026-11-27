@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_fork_has_independent_identity_and_no_removed_runtime_modules():
     main = importlib.import_module("astrbot_plugin_friend_card.main")
     assert main.PLUGIN_NAME == "astrbot_plugin_friend_card"
-    assert main.PLUGIN_VERSION == "v0.7.4"
+    assert main.PLUGIN_VERSION == "v0.7.5"
     assert "discord" in (ROOT / "metadata.yaml").read_text(encoding="utf-8")
     for directory in ("pixiv", "tools", "plugin_api"):
         assert not (ROOT / directory).exists()
@@ -33,7 +33,7 @@ async def test_uncached_card_survives_until_caller_sends_and_has_png_extension(t
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {"checkin_avatar_enabled": False}
     output = tmp_path / "t2i-result.jpg"
-    Image.new("RGBA", (1800, 945), "white").save(output, format="PNG")
+    Image.new("RGBA", (3080, 945), "white").save(output, format="PNG")
     plugin.html_render = AsyncMock(return_value=str(output))
     path, tier = await plugin._render_checkin_card_with_fallback(
         SimpleNamespace(), profile=_profile(), record=_record(), background=None,
@@ -41,7 +41,7 @@ async def test_uncached_card_survives_until_caller_sends_and_has_png_extension(t
     )
     assert tier == "省流量" and path.is_file() and path.suffix == ".png"
     with Image.open(path) as image:
-        assert image.size == (1800, 945) and image.format == "PNG"
+        assert image.size == (3080, 945) and image.format == "PNG"
 
 
 @pytest.mark.asyncio
@@ -75,7 +75,7 @@ async def test_initialized_plugin_signin_duplicate_status_and_shutdown(tmp_path,
     async def render(template, data, **kwargs):
         rendered.append(data)
         output = tmp_path / f"render-{len(rendered)}.jpg"
-        Image.new("RGBA", (1800, 945), "white").save(output, format="PNG")
+        Image.new("RGBA", (3080, 945), "white").save(output, format="PNG")
         return str(output)
     plugin.html_render = render
     extra = {}

@@ -18,7 +18,7 @@ from .themes import DEFAULT_CHECKIN_THEME_ID, get_checkin_theme
 
 
 LOG_PREFIX = "[FriendCard]"
-CHECKIN_CARD_WIDTH = 1800
+CHECKIN_CARD_WIDTH = 3080
 CHECKIN_CARD_HEIGHT = 945
 
 _PLUGIN_ROOT = Path(__file__).resolve().parents[1]
