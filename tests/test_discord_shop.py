@@ -443,3 +443,167 @@ async def test_achievement_and_farm_buttons_never_access_balances(page, action):
         assert "embed" not in raw.followup.send.await_args.kwargs
     else:
         assert "尚未開放" in text
+
+
+@pytest.mark.asyncio
+async def test_card_button_cooldown_not_locked_when_disabled_or_failed():
+    from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+
+    def click(action="checkin", uid="123"):
+        e = event(uid=uid)
+        e.message_obj.raw_message = SimpleNamespace(followup=SimpleNamespace(send=AsyncMock()))
+        e.get_button_interaction = lambda: SimpleNamespace(data={"uid": uid, "page": 0, "action": action})
+        return e
+
+    # 1. Check-in disabled -> must NOT lock 60s cooldown.
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_enabled": False}
+    plugin._handle_checkin = AsyncMock()
+    plugin._handle_checkin_status = AsyncMock()
+    for action in ("checkin", "display"):
+        e = click(action)
+        await handle_shop_button(plugin, e)
+        assert "已關閉" in e.message_obj.raw_message.followup.send.await_args.args[0]
+        assert e.message_obj.raw_message.followup.send.await_args.kwargs["ephemeral"] is True
+        assert getattr(plugin, "_card_button_cooldowns", {}).get("123") is None
+
+    # 2. Unexpected exception during execution -> clear lock instead of locking 60s.
+    calls = []
+    async def flaky_render(e, **kwargs):
+        calls.append(len(calls))
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        yield "ok"
+
+    plugin.config = {"checkin_enabled": True}
+    plugin._handle_checkin = flaky_render
+    plugin._handle_checkin_status = flaky_render
+    with pytest.raises(RuntimeError, match="boom"):
+        await handle_shop_button(plugin, click("checkin"))
+    assert "123" not in plugin._card_button_cooldowns
+
+    # Immediately retrying after failure succeeds and then sets 60s cooldown.
+    retry_event = click("display")
+    await handle_shop_button(plugin, retry_event)
+    assert calls == [0, 1]
+    assert plugin._card_button_cooldowns["123"] > time.monotonic()
+
+
+@pytest.mark.asyncio
+async def test_friend_shop_buttons_when_favour_ultra_unavailable(tmp_path, monkeypatch):
+    from astrbot.api.event import MessageChain
+    from astrbot.api.platform import PlatformMetadata
+    from astrbot.core.platform.sources.discord.discord_platform_adapter import DiscordPlatformAdapter
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+    from astrbot_plugin_friend_card.checkin import favour_bridge as fb
+    from astrbot_plugin_friend_card.checkin.favour_bridge import FavourBridge
+    from astrbot_plugin_friend_card.checkin.discord_shop import shop_page
+
+    monkeypatch.setattr(fb, "_default", None)
+    store = CheckinStore(tmp_path)
+    await store.checkin(user_id="123", username="測試", bot_name="鯨")
+    await store.add_coins(user_id="123", amount=500)
+    before_coins = await store.find_coins("123")
+
+    # Attach a FavourBridge whose Favour Ultra plugin is NOT ready.
+    bridge = FavourBridge.__new__(FavourBridge)
+    bridge.context = SimpleNamespace(
+        get_registered_star=lambda name: SimpleNamespace(star_cls=None, activated=False)
+    )
+    bridge.checkin_backup = tmp_path / "missing.bak"
+    store.favour_bridge = bridge
+
+    usage = Usage()
+    star = SimpleNamespace(
+        usage_manager=usage,
+        get_usage_scope=lambda e: f"user:discord:{e.get_sender_id()}",
+        is_usage_limit_admin=lambda e: False,
+    )
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {
+        "checkin_enabled": True,
+        "checkin_affection_price": 100,
+        "checkin_affection_amount": 0.1,
+        "checkin_affection_product_enabled": True,
+        "checkin_omnidraw_link_enabled": True,
+        "checkin_omnidraw_quota_daily_max": 3,
+    }
+    plugin.checkin_store = store
+    plugin.checkin_cache = None
+    plugin.image_quota = ImageQuotaLink(
+        SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(activated=True, star_cls=star)),
+        store,
+    )
+    plugin._render_checkin_card = AsyncMock(side_effect=RuntimeError("no renderer"))
+
+    adapter = object.__new__(DiscordPlatformAdapter)
+    adapter.bot_self_id = "999"
+
+    async def press(data, click_id=100):
+        from astrbot.api.message_components import ActionRow, Button
+        chain = [ActionRow(buttons=[Button(id="friend_card.shop", label="x", action=Button.CallbackAction(data=data))])]
+        parsed = await DiscordPlatformEvent._parse_to_discord(None, MessageChain(chain))
+        button = parsed[2].children[0]
+        raw = SimpleNamespace(
+            data={"custom_id": button.custom_id}, id=click_id, guild_id=1, channel_id=2,
+            user=SimpleNamespace(id=123, display_name="測試"),
+            message=SimpleNamespace(id=3, flags=SimpleNamespace(ephemeral=True)),
+            followup=SimpleNamespace(send=AsyncMock()),
+            edit_original_response=AsyncMock(),
+        )
+        message = await adapter.convert_message({"type": "interaction", "interaction": raw})
+        e = DiscordPlatformEvent(
+            message.message_str, message, PlatformMetadata("discord", "test", "test"),
+            message.session_id, client=None, interaction_followup_webhook=raw.followup,
+        )
+        e.send = AsyncMock()
+        await plugin.friend_shop_button(e)
+        assert e.is_stopped()
+        return raw, e
+
+    try:
+        # Non-affection buttons must succeed even when Favour Ultra is unavailable:
+        # 1. Achievements
+        raw, _ = await press({"uid": "123", "page": 1, "action": "achievements"}, 101)
+        assert raw.followup.send.await_args.kwargs["ephemeral"] is True
+        # 2. Farm
+        raw, _ = await press({"uid": "123", "page": 2, "action": "unavailable"}, 102)
+        assert "尚未開放" in raw.followup.send.await_args.args[0]
+        # 3. Open shop (reads coins without touching Favour Ultra)
+        raw, _ = await press({"uid": "123", "page": 0, "action": "open"}, 103)
+        assert str(before_coins) in raw.followup.send.await_args.kwargs["embed"].description
+        # 4. Switch page
+        raw, _ = await press({"uid": "123", "page": 1, "action": "page"}, 104)
+        raw.edit_original_response.assert_awaited_once()
+        # 5. Buy image quota
+        page1_chain = await shop_page(plugin, event(), 1)
+        quota_offer = page1_chain[2].buttons[0].action.data["offer"]
+        raw, _ = await press({"uid": "123", "page": 1, "action": "buy", "offer": quota_offer}, 105)
+        assert raw.followup.send.await_args.kwargs["embed"].title == "購買完成"
+        assert store.quota_bonus("user:discord:123", "2026-11-26") == 1
+        coins_after_quota = await store.find_coins("123")
+        assert coins_after_quota == before_coins - 75
+
+        # Affection-dependent buttons must fail cleanly and stop_event():
+        # 6. Buy affection -> private error embed, no rice debited.
+        page0_chain = await shop_page(plugin, event(), 0)
+        aff_offer = page0_chain[2].buttons[0].action.data["offer"]
+        raw, _ = await press({"uid": "123", "page": 0, "action": "buy", "offer": aff_offer}, 106)
+        embed = raw.followup.send.await_args.kwargs["embed"]
+        assert raw.followup.send.await_args.kwargs["ephemeral"] is True
+        assert embed.title == "暫時無法購買"
+        assert "Favour Ultra 尚未就緒" in embed.description
+        assert await store.find_coins("123") == coins_after_quota
+
+        # 7. Check-in button -> failure result, no exception, stop_event() called.
+        _, ev_ci = await press({"uid": "123", "page": 0, "action": "checkin"}, 107)
+        ev_ci.send.assert_awaited_once()
+        assert "簽到失敗" in ev_ci.send.await_args.args[0].get_plain_text()
+
+        # 8. Display button -> clear error result, no exception, stop_event() called.
+        plugin._card_button_cooldowns["123"] = 0
+        _, ev_disp = await press({"uid": "123", "page": 0, "action": "display"}, 108)
+        ev_disp.send.assert_awaited_once()
+        assert "Favour Ultra 尚未就緒" in ev_disp.send.await_args.args[0].get_plain_text()
+    finally:
+        plugin.image_quota.close()

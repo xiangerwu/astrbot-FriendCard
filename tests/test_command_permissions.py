@@ -38,3 +38,17 @@ def test_friend_card_replaces_all_shop_command_names():
                 names.add(f.command_name)
     assert "朋友卡" in names
     assert not {"商店", "簽到商店", "签到商店"} & names
+
+
+def test_schema_and_command_docstrings_reflect_current_friend_card_ui():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    schema = json.loads((root / "_conf_schema.json").read_text(encoding="utf-8"))
+    hint = schema["checkin_omnidraw"]["items"]["checkin_omnidraw_link_enabled"]["hint"]
+    assert "/商店" not in hint
+    assert "/朋友卡" in hint
+    assert "白飯" in (FriendCardPlugin.cmd_checkin_status.__doc__ or "")
+    assert "金币" not in (FriendCardPlugin.cmd_checkin_status.__doc__ or "")
+    assert "簽到" in (FriendCardPlugin.cmd_friend_card.__doc__ or "")
+    assert "展示" in (FriendCardPlugin.cmd_friend_card.__doc__ or "")

@@ -34,6 +34,13 @@ class RecordStoreMixin:
         async with self._lock:
             return await asyncio.to_thread(self._find_profile_sync, user_id)
 
+    async def find_coins(self, user_id: str) -> int:
+        user_id = str(user_id or "")
+        if not user_id:
+            return 0
+        async with self._lock:
+            return await asyncio.to_thread(self._find_coins_sync, user_id)
+
     async def get_profile(self, user_id: str) -> CheckinProfile:
         user_id = str(user_id or "")
         async with self._lock:
@@ -404,6 +411,13 @@ class RecordStoreMixin:
                 "SELECT * FROM checkin_users WHERE user_id = ?", (user_id,)
             ).fetchone()
         return self._row_to_profile(row) if row is not None else None
+
+    def _find_coins_sync(self, user_id: str) -> int:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT coins FROM checkin_users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        return int(row["coins"] or 0) if row is not None else 0
 
 
 

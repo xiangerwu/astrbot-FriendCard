@@ -15,7 +15,7 @@ from .checkin.application import CheckinApplicationMixin
 from .checkin.artwork import CheckinArtworkMixin
 from .checkin.cache import CheckinCardCache
 from .checkin.commands import CheckinCommandMixin
-from .checkin.favour_bridge import create_affection_bridge, favour_context
+from .checkin.favour_bridge import create_affection_bridge
 from .checkin.greeting import CheckinGreetingGenerator
 from .checkin.holiday import HolidayCalendar
 from .checkin.media import AvatarDownloader
@@ -125,9 +125,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
             self.image_quota.install()
 
     @filter.command("朋友卡")
-    @favour_context
     async def cmd_friend_card(self, event: AstrMessageEvent):
-        """開啟朋友卡入口，選擇商店、成就或農田。"""
+        """開啟朋友卡選單，使用簽到、商店、成就、農田與展示功能。"""
         try:
             await open_friend_card(self, event)
         finally:
@@ -136,18 +135,21 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
     @filter.event_message_type(filter.EventMessageType.ALL, priority=1)
     async def track_ciallo(self, event: AstrMessageEvent):
         """Count received human greetings without replying or consuming the event."""
-        raw = event.message_obj.raw_message
+        message_obj = getattr(event, "message_obj", None)
+        raw = getattr(message_obj, "raw_message", None)
         if getattr(getattr(raw, "author", None), "bot", False):
             return
         if str(event.get_sender_id()) == str(event.get_self_id()):
             return
-        message_id = str(getattr(event.message_obj, "message_id", "") or "")
+        message_text = getattr(event, "message_str", None)
+        if not isinstance(message_text, str) or not message_text:
+            return
+        message_id = str(getattr(message_obj, "message_id", "") or "")
         if message_id and self.checkin_store is not None:
             await self.checkin_store.count_ciallo(str(event.get_sender_id()),
-                f"{event.get_platform_name()}:{event.get_group_id()}:{message_id}", event.message_str)
+                f"{event.get_platform_name()}:{event.get_group_id()}:{message_id}", message_text)
 
     @filter.button_action("friend_card.shop")
-    @favour_context
     async def friend_shop_button(self, event: AstrMessageEvent):
         try:
             await handle_shop_button(self, event)
@@ -174,27 +176,24 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
                 (self.__class__.__module__, "data.plugins.astrbot_plugin_get_px.main")]})
 
     @filter.command("签到", alias={"簽到"})
-    @favour_context
     async def cmd_checkin(self, event: AstrMessageEvent):
-        """每日签到。"""
+        """每日簽到並傳送朋友卡。"""
         event.stop_event()
         async for result in self._handle_checkin(event):
             yield result
 
 
     @filter.command("签到状态", alias={"簽到狀態"})
-    @favour_context
     async def cmd_checkin_status(self, event: AstrMessageEvent):
-        """查看金币、好感度和连续签到状态。"""
+        """查看白飯、好感度與連續簽到狀態。"""
         event.stop_event()
         async for result in self._handle_checkin_status(event):
             yield result
 
 
     @filter.regex(CHECKIN_REGEX_PATTERN)
-    @favour_context
     async def checkin_auto_trigger(self, event: AstrMessageEvent):
-        """纯文本触发签到。"""
+        """純文字觸發簽到。"""
         if not self._cfg_bool("checkin_enabled", True):
             return
         event.stop_event()
@@ -205,14 +204,13 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
     @filter.command_group("签到管理", alias={"簽到管理"})
     @filter.permission_type(filter.PermissionType.ADMIN)
     def checkin_admin(self):
-        """管理员签到维护功能。"""
+        """管理員簽到維護功能。"""
 
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @checkin_admin.command("预览", alias={"預覽"})
-    @favour_context
     async def cmd_checkin_preview(self, event: AstrMessageEvent):
-        """用真实用户资料和问候配置预览卡片，不写入签到数据。"""
+        """使用真實使用者資料與問候設定預覽朋友卡，不寫入簽到資料。"""
         event.stop_event()
         async for result in self._handle_checkin_preview(event):
             yield result

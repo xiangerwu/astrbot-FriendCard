@@ -16,6 +16,7 @@ else:  # Existing standalone imports used by upstream tests.
 
 from .card import BackgroundEncodingError, CardBackground, build_checkin_card_data, checkin_card_components
 from .content import CheckinContent, resolve_checkin_content
+from .favour_bridge import bind_favour_context
 from .greeting import DEFAULT_CHECKIN_GREETING_PROMPT
 from .models import CheckinProfile, CheckinRecord
 from .quality import CHECKIN_JPEG_QUALITY, get_checkin_render_tier
@@ -99,6 +100,19 @@ class CheckinApplicationMixin:
                 yield output
             return
 
+        try:
+            async with bind_favour_context(self, event):
+                async for output in self._run_checkin_locked(event, user_id):
+                    yield output
+        except Exception as exc:
+            logger.error(
+                f"{LOG_PREFIX} 签到写入失败: error_type={type(exc).__name__}"
+            )
+            async for output in self._send_checkin_failure(event):
+                yield output
+
+    async def _run_checkin_locked(self, event: AstrMessageEvent, user_id: str):
+        store = self.checkin_store
         username = self._event_username(event, user_id)
         bot_name = self._cfg_str("checkin_bot_name", "小鯨魚") or "neko"
         group_id, group_name, platform = self._event_group_context(event)
@@ -119,7 +133,8 @@ class CheckinApplicationMixin:
             logger.error(
                 f"{LOG_PREFIX} 签到写入失败: error_type={type(exc).__name__}"
             )
-            yield await self._checkin_failure_result(event)
+            async for output in self._send_checkin_failure(event):
+                yield output
             return
 
         record = result.record

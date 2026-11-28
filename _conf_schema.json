@@ -239,7 +239,7 @@
         "description": "啟用生圖額度連動",
         "type": "bool",
         "default": false,
-        "hint": "開放 /商店 生圖 [張數]。依通用生圖日期當日有效，與白飯扣款一起入帳；不會自動發圖。"
+        "hint": "開放透過 /朋友卡 商店按鈕購買生圖額度。依通用時區當日有效，與白飯扣款一起入帳；不會自動發圖。"
       },
       "checkin_omnidraw_quota_cost": {
         "description": "每張額度價格",

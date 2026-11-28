@@ -118,7 +118,7 @@ class AchievementStoreMixin:
 
     async def count_ciallo(self, user_id, message_key, text):
         # One human message counts once; repeated delivery and repeated words do not.
-        if not user_id or not message_key or not CIALLO.search(text):
+        if not user_id or not message_key or not isinstance(text, str) or not CIALLO.search(text):
             return
         async with self._lock:
             await asyncio.to_thread(self._count_ciallo_sync, user_id, message_key)

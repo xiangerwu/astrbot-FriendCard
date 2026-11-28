@@ -6,6 +6,7 @@ from astrbot.api import logger
 from astrbot.api.message_components import ActionRow, BaseMessageComponent, Button
 from astrbot.core.platform.sources.discord.components import DiscordEmbed, action_rows_to_discord_view
 from ..tw_output import tw_output
+from .favour_bridge import FavourUnavailableError, bind_favour_context
 
 
 class ShopEmbed(DiscordEmbed):
@@ -83,9 +84,10 @@ async def handle_shop(plugin, event, product, quantity):
                 raise ValueError("好感度每次購買一份，請使用商店購買按鈕")
             if not plugin._cfg_bool("checkin_affection_product_enabled", False):
                 raise ValueError("好感度商品尚未上架")
-            result = await plugin.checkin_store.balance_operation(**order, kind="affection",
-                price=plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000),
-                amount=plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000))
+            async with bind_favour_context(plugin, event):
+                result = await plugin.checkin_store.balance_operation(**order, kind="affection",
+                    price=plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000),
+                    amount=plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000))
             detail = f"好感度 **+{result['affection_added']:.2f}**\n目前好感度：**{result['affection']:.2f}**"
         elif product in ("生圖", "生图"):
             if not plugin._cfg_bool("checkin_omnidraw_link_enabled", False):
@@ -103,6 +105,9 @@ async def handle_shop(plugin, event, product, quantity):
             raise ValueError("請使用商店內的購買按鈕")
         title = "這筆訂單已完成" if result["duplicate"] else "購買完成"
         embed = shop_embed(title, f"{detail}\n白飯餘額：**{result['coins']}**" + ("\n同一則訊息不會重複扣款。" if result["duplicate"] else ""))
+    except FavourUnavailableError as exc:
+        logger.warning(f"[FriendCard] 商店好感度服務未就緒: error_type={type(exc).__name__}")
+        embed = shop_embed("暫時無法購買", f"{exc}，本次未扣白飯。", error=True)
     except ValueError as exc:
         embed = shop_embed("暫時無法購買", str(exc), error=True)
     except Exception as exc:
@@ -113,8 +118,12 @@ async def handle_shop(plugin, event, product, quantity):
 
 async def shop_page(plugin, event, page):
     uid = str(event.get_sender_id())
-    profile = await plugin.checkin_store.find_profile(uid)
-    rice = profile.coins if profile else 0
+    find_coins = getattr(plugin.checkin_store, "find_coins", None)
+    if callable(find_coins):
+        rice = await find_coins(uid)
+    else:
+        profile = await plugin.checkin_store.find_profile(uid)
+        rice = profile.coins if profile else 0
     names = ("💗 好感度", "🎨 生圖額度", "🖼️ 卡片背景")
     enabled = False
     offer = None
@@ -165,6 +174,14 @@ async def handle_shop_button(plugin, event):
     page = data.get("page")
     action = data.get("action")
     if action in ("checkin", "display") and type(page) is int and page == 0:
+        cfg_bool = getattr(plugin, "_cfg_bool", None)
+        if callable(cfg_bool) and not cfg_bool("checkin_enabled", True):
+            followup = getattr(interaction, "followup", None)
+            if followup is not None:
+                await followup.send("簽到功能已關閉。", ephemeral=True)
+            else:
+                await event.send(event.plain_result(tw_output("签到功能已关闭")))
+            return
         uid = str(event.get_sender_id())
         if not hasattr(plugin, "_card_button_cooldowns"):
             plugin._card_button_cooldowns = {}
@@ -180,12 +197,17 @@ async def handle_shop_button(plugin, event):
             if expiry is not None and expiry <= now:
                 del cooldowns[key]
         cooldowns[uid] = None
+        completed = False
         try:
             results = plugin._handle_checkin(event) if action == "checkin" else plugin._handle_checkin_status(event, image_only=True)
             async for result in results:
                 await event.send(result)
+            completed = True
         finally:
-            cooldowns[uid] = time.monotonic() + 60
+            if completed:
+                cooldowns[uid] = time.monotonic() + 60
+            else:
+                cooldowns.pop(uid, None)
         return
     if action in ("achievements", "unavailable") and type(page) is int and page == 1:
         from .achievements import FRIEND_ACHIEVEMENTS

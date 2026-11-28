@@ -98,6 +98,20 @@ async def test_ciallo_hook_ignores_bots_and_does_not_send():
     await plugin.track_ciallo(event)
     plugin.checkin_store.count_ciallo.assert_awaited_once_with("123", "discord:channel:message", "ciallo")
 
+    # Non-string or None message_str must be ignored without raising TypeError.
+    for bad in (None, "", 123):
+        event.message_str = bad
+        await plugin.track_ciallo(event)
+    assert plugin.checkin_store.count_ciallo.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_count_ciallo_guards_non_string_and_none(tmp_path):
+    store = CheckinStore(tmp_path)
+    for bad in (None, "", 42, ["ciallo"]):
+        await store.count_ciallo("123", "discord:ch:msg1", bad)
+    assert (await store.achievement_data())["members"] == []
+
 
 @pytest.mark.asyncio
 async def test_patron_validation(tmp_path):

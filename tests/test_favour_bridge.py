@@ -164,3 +164,132 @@ def test_random_reward_ranges_include_caps_and_zero():
     boosted = daily_reward("123", "2026-11-26", 365, True, (70, 80), (1.01, 1.05))
     assert boosted[2] == 80 and boosted[5] == 1.05
     assert daily_reward("123", "2026-11-26", 365, True, (0, 0), (0, 0)) == (0, 0, 0, 0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_favour_unavailable_handles_all_commands_without_fallback_or_writes(tmp_path, monkeypatch):
+    from PIL import Image
+    from astrbot_plugin_friend_card.main import FriendCardPlugin
+
+    monkeypatch.setattr(module, "_default", None)
+    unavailable_context = SimpleNamespace(
+        get_registered_star=lambda name: SimpleNamespace(star_cls=None, activated=False)
+    )
+    bridge = FavourBridge.__new__(FavourBridge)
+    bridge.context = unavailable_context
+    bridge.checkin_backup = tmp_path / "missing.bak"
+    store = CheckinStore(tmp_path / "card")
+    store.favour_bridge = bridge
+
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.config = {"checkin_enabled": True, "checkin_avatar_enabled": False}
+    plugin.checkin_store = store
+    plugin.checkin_cache = None
+    plugin.holiday_calendar = None
+
+    rendered_paths = []
+    async def render_failure(*args, **kwargs):
+        out = tmp_path / f"fail-{len(rendered_paths)}.png"
+        Image.new("RGBA", (3080, 945), (255, 255, 255, 0)).save(out)
+        rendered_paths.append(out)
+        return str(out)
+    plugin._render_checkin_card = render_failure
+
+    def make_event(platform="discord"):
+        stopped = []
+        sent = []
+        extra = {}
+        async def send(msg):
+            sent.append(msg)
+        return SimpleNamespace(
+            get_sender_id=lambda: "123",
+            get_sender_name=lambda: "測試朋友",
+            get_group_id=lambda: "456",
+            get_platform_name=lambda: platform,
+            is_slash_command=lambda: False,
+            stop_event=lambda: stopped.append(True),
+            set_extra=extra.__setitem__,
+            get_extra=extra.get,
+            chain_result=lambda chain: chain,
+            plain_result=lambda text: text,
+            send=send,
+            stopped=stopped,
+            sent=sent,
+        )
+
+    # 1. checkin_auto_trigger returns silently when disabled, even if Favour Ultra is unavailable.
+    plugin.config["checkin_enabled"] = False
+    ev_disabled = make_event()
+    assert [item async for item in plugin.checkin_auto_trigger(ev_disabled)] == []
+    assert ev_disabled.stopped == []
+    assert ev_disabled.sent == []
+
+    # 2. checkin_auto_trigger when enabled stops event and sends failure card without DB writes.
+    plugin.config["checkin_enabled"] = True
+    ev_auto = make_event()
+    assert [item async for item in plugin.checkin_auto_trigger(ev_auto)] == []
+    assert ev_auto.stopped == [True]
+    assert len(ev_auto.sent) == 1
+    assert not rendered_paths[-1].exists()
+
+    # 3. cmd_checkin stops event, sends failure card, cleans up temp PNG, no DB writes.
+    ev_checkin = make_event()
+    assert [item async for item in plugin.cmd_checkin(ev_checkin)] == []
+    assert ev_checkin.stopped == [True]
+    assert len(ev_checkin.sent) == 1
+    assert not rendered_paths[-1].exists()
+
+    # 4. cmd_checkin_status stops event and yields friendly Traditional Chinese error.
+    ev_status = make_event()
+    status_out = [item async for item in plugin.cmd_checkin_status(ev_status)]
+    assert ev_status.stopped == [True]
+    assert status_out == ["Favour Ultra 尚未就緒，請稍後再試"]
+
+    # 5. cmd_checkin_preview stops event and yields friendly Traditional Chinese error.
+    ev_preview = make_event()
+    preview_out = [item async for item in plugin.cmd_checkin_preview(ev_preview)]
+    assert ev_preview.stopped == [True]
+    assert preview_out == ["Favour Ultra 尚未就緒，請稍後再試"]
+
+    # 6. cmd_friend_card opens menu without requiring Favour Ultra.
+    ev_menu = make_event()
+    await plugin.cmd_friend_card(ev_menu)
+    assert ev_menu.stopped == [True]
+    assert len(ev_menu.sent) == 1
+    assert ev_menu.sent[0][0].title == "🐳 小鯨魚朋友卡"
+
+    # Confirm zero writes occurred to the check-in database.
+    store.favour_bridge = None
+    assert await store.find_profile("123") is None
+    assert await store.get_today_record("123") is None
+
+
+@pytest.mark.asyncio
+async def test_favour_context_decorator_signature_and_reentrancy():
+    import inspect
+    from astrbot_plugin_friend_card.checkin.favour_bridge import favour_context, bind_favour_context
+
+    assert list(inspect.signature(favour_context).parameters) == ["handler"]
+    bind_calls = []
+
+    class FakeBridge:
+        async def bind(self, event):
+            bind_calls.append(event)
+            return module._active.set((self, event, 0.0))
+
+    host = SimpleNamespace(checkin_store=SimpleNamespace(favour_bridge=FakeBridge()))
+
+    @favour_context
+    async def coro(self, event):
+        async with bind_favour_context(self, event):
+            return "ok"
+
+    @favour_context
+    async def gen(self, event):
+        async with bind_favour_context(self, event):
+            yield "item"
+
+    assert await coro(host, "ev1") == "ok"
+    assert [x async for x in gen(host, "ev2")] == ["item"]
+    assert bind_calls == ["ev1", "ev2"]
+    assert module._active.get() is None

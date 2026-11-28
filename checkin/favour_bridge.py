@@ -1,5 +1,5 @@
 """Use Favour Ultra's existing records as the only live affection balance."""
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from contextvars import ContextVar
 from functools import wraps
 from datetime import datetime
@@ -9,6 +9,10 @@ import sqlite3
 
 _active = ContextVar("friend_card_favour_context", default=None)
 _default = None
+
+
+class FavourUnavailableError(RuntimeError):
+    """External affection provider (Favour Ultra) is not ready."""
 
 
 def create_affection_bridge(context, source, provider="Favour Ultra"):
@@ -32,7 +36,7 @@ class FavourBridge:
         metadata = self.context.get_registered_star("astrbot_plugin_Favour_Ultra")
         plugin = getattr(metadata, "star_cls", None)
         if not plugin or not getattr(metadata, "activated", False):
-            raise RuntimeError("Favour Ultra 尚未就緒，請稍後再試")
+            raise FavourUnavailableError("Favour Ultra 尚未就緒，請稍後再試")
         return plugin
 
     @property
@@ -103,28 +107,35 @@ class FavourBridge:
         return after, round(after - before, 2)
 
 
+@asynccontextmanager
+async def bind_favour_context(plugin, event):
+    bridge = getattr(getattr(plugin, "checkin_store", None), "favour_bridge", None)
+    if bridge is None:
+        yield None
+        return
+    state = _active.get()
+    if state is not None and state[0] is bridge:
+        yield bridge
+        return
+    token = await bridge.bind(event)
+    try:
+        yield bridge
+    finally:
+        _active.reset(token)
+
+
 def favour_context(handler):
     if inspect.isasyncgenfunction(handler):
         @wraps(handler)
         async def wrapped(self, event, *args, **kwargs):
-            bridge = getattr(getattr(self, "checkin_store", None), "favour_bridge", None)
-            token = await bridge.bind(event) if bridge else None
-            try:
+            async with bind_favour_context(self, event):
                 async for result in handler(self, event, *args, **kwargs):
                     yield result
-            finally:
-                if token is not None:
-                    _active.reset(token)
     else:
         @wraps(handler)
         async def wrapped(self, event, *args, **kwargs):
-            bridge = getattr(getattr(self, "checkin_store", None), "favour_bridge", None)
-            token = await bridge.bind(event) if bridge else None
-            try:
+            async with bind_favour_context(self, event):
                 return await handler(self, event, *args, **kwargs)
-            finally:
-                if token is not None:
-                    _active.reset(token)
     return wrapped
 
 

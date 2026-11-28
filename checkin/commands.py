@@ -18,6 +18,7 @@ from astrbot.api.all import Plain, Image
 from astrbot.api.event import AstrMessageEvent
 
 from .card import checkin_card_components
+from .favour_bridge import FavourUnavailableError, bind_favour_context
 from .models import (
     BOOST_MULTIPLIER,
     CheckinProfile,
@@ -50,88 +51,94 @@ class CheckinCommandMixin:
         date_key = self.checkin_store.today_key()
         now = self.checkin_store.now_iso()
         try:
-            profile = await self.checkin_store.find_profile(user_id)
-            if profile is None:
-                profile = CheckinProfile(
-                    user_id=user_id,
-                    coins=0,
-                    affection=0.0,
-                    total_days=0,
-                    streak_days=0,
-                    last_checkin_date="",
-                    boost_start_date="",
-                    boost_until_date="",
-                    repeat_penalty_date="",
-                    repeat_penalty_total=0.0,
-                    created_at=now,
-                    updated_at=now,
+            async with bind_favour_context(self, event):
+                profile = await self.checkin_store.find_profile(user_id)
+                if profile is None:
+                    profile = CheckinProfile(
+                        user_id=user_id,
+                        coins=0,
+                        affection=0.0,
+                        total_days=0,
+                        streak_days=0,
+                        last_checkin_date="",
+                        boost_start_date="",
+                        boost_until_date="",
+                        repeat_penalty_date="",
+                        repeat_penalty_total=0.0,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                if self.checkin_store.favour_bridge is not None:
+                    profile = replace(
+                        profile,
+                        affection=self.checkin_store.favour_bridge.read(user_id),
+                    )
+                existing = await self.checkin_store.get_today_record(user_id)
+                record = (
+                    replace(
+                        existing,
+                        username=username,
+                        bot_name=bot_name,
+                        greeting="",
+                        event_key="",
+                        event_label="",
+                        secondary_note="",
+                        total_coins_after=profile.coins,
+                        total_affection_after=profile.affection,
+                        total_days_after=profile.total_days,
+                        streak_days_after=profile.streak_days,
+                    )
+                    if existing is not None
+                    else self._build_checkin_preview_record(
+                        profile=profile,
+                        date_key=date_key,
+                        now=now,
+                        username=username,
+                        bot_name=bot_name,
+                    )
                 )
-            if self.checkin_store.favour_bridge is not None:
-                profile = replace(
-                    profile,
-                    affection=self.checkin_store.favour_bridge.read(user_id),
+                content = await self._compose_checkin_content(event, record)
+                greeting, source, attribution = await self._generate_checkin_greeting(
+                    event, content
                 )
-            existing = await self.checkin_store.get_today_record(user_id)
-            record = (
-                replace(
-                    existing,
-                    username=username,
+                record = replace(
+                    record,
+                    event_key=content.event_key,
+                    event_label=content.event_label,
+                    greeting=greeting,
+                    greeting_source=source,
+                    greeting_attribution=attribution,
+                    secondary_note=content.secondary_note,
+                )
+                preview_profile = self._checkin_profile_from_record(record)
+                result = CheckinResult(
+                    profile=preview_profile,
+                    record=record,
+                    duplicate=existing is not None,
+                )
+                event.set_extra(
+                    "friend_card_checkin_state", "duplicate" if existing is not None else "unsigned"
+                )
+                background = await self._prepare_checkin_background(
+                    event, record, claim_usage=False
+                )
+                card_path, _tier = await self._render_checkin_card_with_fallback(
+                    event,
+                    profile=preview_profile,
+                    record=record,
+                    background=background,
                     bot_name=bot_name,
-                    greeting="",
-                    event_key="",
-                    event_label="",
-                    secondary_note="",
-                    total_coins_after=profile.coins,
-                    total_affection_after=profile.affection,
-                    total_days_after=profile.total_days,
-                    streak_days_after=profile.streak_days,
+                    preferred_tier=self._configured_checkin_render_tier(),
                 )
-                if existing is not None
-                else self._build_checkin_preview_record(
-                    profile=profile,
-                    date_key=date_key,
-                    now=now,
-                    username=username,
-                    bot_name=bot_name,
-                )
+                message = checkin_card_components(event, str(card_path))
+                if event.get_platform_name() != "discord":
+                    message.insert(0, Plain(tw_output("签到测试预览（仅管理员，不写入数据）")))
+                await event.send(event.chain_result(message))
+        except FavourUnavailableError as exc:
+            logger.warning(
+                f"{LOG_PREFIX} 签到预览失败: error_type={type(exc).__name__}"
             )
-            content = await self._compose_checkin_content(event, record)
-            greeting, source, attribution = await self._generate_checkin_greeting(
-                event, content
-            )
-            record = replace(
-                record,
-                event_key=content.event_key,
-                event_label=content.event_label,
-                greeting=greeting,
-                greeting_source=source,
-                greeting_attribution=attribution,
-                secondary_note=content.secondary_note,
-            )
-            preview_profile = self._checkin_profile_from_record(record)
-            result = CheckinResult(
-                profile=preview_profile,
-                record=record,
-                duplicate=existing is not None,
-            )
-            event.set_extra(
-                "friend_card_checkin_state", "duplicate" if existing is not None else "unsigned"
-            )
-            background = await self._prepare_checkin_background(
-                event, record, claim_usage=False
-            )
-            card_path, _tier = await self._render_checkin_card_with_fallback(
-                event,
-                profile=preview_profile,
-                record=record,
-                background=background,
-                bot_name=bot_name,
-                preferred_tier=self._configured_checkin_render_tier(),
-            )
-            message = checkin_card_components(event, str(card_path))
-            if event.get_platform_name() != "discord":
-                message.insert(0, Plain(tw_output("签到测试预览（仅管理员，不写入数据）")))
-            await event.send(event.chain_result(message))
+            yield event.plain_result(tw_output(str(exc)))
         except Exception as exc:
             logger.warning(
                 f"{LOG_PREFIX} 签到预览失败: error_type={type(exc).__name__}"
@@ -192,7 +199,11 @@ class CheckinCommandMixin:
             updated_at=now,
         )
 
-    async def _checkin_failure_result(self, event: AstrMessageEvent):
+    async def _render_checkin_failure_card(self, event: AstrMessageEvent):
+        from pathlib import Path
+        from .cache import is_valid_card_png
+        from .quality import get_checkin_render_tier
+
         data = {
             "checkin_state": "failed",
             "checkin_stamp": "簽到失敗",
@@ -208,8 +219,11 @@ class CheckinCommandMixin:
             "affection_progress": 0,
             "greeting": "這次簽到未完成，請稍後再試。",
         }
+        rendered_path = ""
+        card_path = None
+        keep_path = False
         try:
-            path = await self._render_checkin_card(
+            rendered_path = await self._render_checkin_card(
                 event,
                 profile=None,
                 record=None,
@@ -218,24 +232,50 @@ class CheckinCommandMixin:
                 prepared_data=data,
                 render_tier="省流量",
             )
-            from .cache import is_valid_card_png
-            from .quality import get_checkin_render_tier
-            from pathlib import Path
-
-            card_path = Path(path)
+            card_path = Path(rendered_path)
             if not is_valid_card_png(
                 card_path, get_checkin_render_tier("省流量").expected_size
             ):
                 raise ValueError("invalid failure card")
             if card_path.suffix.lower() != ".png":
                 card_path = card_path.replace(card_path.with_suffix(".png"))
+                rendered_path = str(card_path)
+            keep_path = True
+            return card_path
+        finally:
+            if not keep_path:
+                cleanup(str(card_path) if card_path is not None else rendered_path)
+
+    async def _checkin_failure_result(self, event: AstrMessageEvent):
+        card_path = None
+        try:
+            card_path = await self._render_checkin_failure_card(event)
             return event.chain_result(checkin_card_components(event, str(card_path)))
         except Exception as exc:
+            if card_path is not None:
+                cleanup(str(card_path))
             logger.warning(
                 f"{LOG_PREFIX} 签到失败卡无法生成: "
                 f"error_type={type(exc).__name__}"
             )
             return event.plain_result(tw_output("签到失败，请稍后再试"))
+
+    async def _send_checkin_failure(self, event: AstrMessageEvent):
+        card_path = None
+        try:
+            card_path = await self._render_checkin_failure_card(event)
+            components = checkin_card_components(event, str(card_path))
+            await event.send(event.chain_result(components))
+            return
+        except Exception as exc:
+            logger.warning(
+                f"{LOG_PREFIX} 签到失败卡无法生成: "
+                f"error_type={type(exc).__name__}"
+            )
+            yield event.plain_result(tw_output("签到失败，请稍后再试"))
+        finally:
+            if card_path is not None:
+                cleanup(str(card_path))
 
     async def _handle_checkin_status(self, event: AstrMessageEvent, *, image_only=False):
         if not self._cfg_bool("checkin_enabled", True):
@@ -249,22 +289,69 @@ class CheckinCommandMixin:
             yield event.plain_result(tw_output("无法识别用户 ID，暂时不能查看签到状态"))
             return
         try:
-            profile = await self.checkin_store.get_profile(user_id)
-            preference = await self.checkin_store.get_user_preference(user_id)
-            if self.checkin_store.favour_bridge is not None:
-                profile = replace(
-                    profile,
-                    affection=self.checkin_store.favour_bridge.read(user_id),
-                )
+            async with bind_favour_context(self, event):
+                async for item in self._run_checkin_status(
+                    event, user_id, image_only=image_only
+                ):
+                    yield item
+        except FavourUnavailableError as exc:
+            logger.warning(
+                f"{LOG_PREFIX} 读取签到状态失败: error_type={type(exc).__name__}"
+            )
+            yield event.plain_result(tw_output(str(exc)))
         except Exception as exc:
             logger.warning(
                 f"{LOG_PREFIX} 读取签到状态失败: error_type={type(exc).__name__}"
             )
             yield event.plain_result(tw_output("读取签到状态失败，请稍后再试"))
-            return
+
+    async def _run_checkin_status(
+        self, event: AstrMessageEvent, user_id: str, *, image_only=False
+    ):
+        find_profile = getattr(self.checkin_store, "find_profile", None)
+        if callable(find_profile):
+            profile = await find_profile(user_id)
+        else:
+            profile = await self.checkin_store.get_profile(user_id)
+        profile_existed = profile is not None
+        if profile is None:
+            now = self.checkin_store.now_iso()
+            profile = CheckinProfile(
+                user_id=user_id,
+                coins=0,
+                affection=0.0,
+                total_days=0,
+                streak_days=0,
+                last_checkin_date="",
+                boost_start_date="",
+                boost_until_date="",
+                repeat_penalty_date="",
+                repeat_penalty_total=0.0,
+                created_at=now,
+                updated_at=now,
+            )
+        find_pref = getattr(self.checkin_store, "find_user_preference", None)
+        if callable(find_pref):
+            preference = await find_pref(user_id)
+        elif profile_existed and callable(getattr(self.checkin_store, "get_user_preference", None)):
+            preference = await self.checkin_store.get_user_preference(user_id)
+        else:
+            preference = None
+        current_theme_id = preference.current_theme_id if preference is not None else "default"
+        if self.checkin_store.favour_bridge is not None:
+            profile = replace(
+                profile,
+                affection=self.checkin_store.favour_bridge.read(user_id),
+            )
 
         today = self.checkin_store.today_key()
+        yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
         signed_today = profile.last_checkin_date == today
+        effective_streak = (
+            profile.streak_days
+            if profile.last_checkin_date in (today, yesterday)
+            else 0
+        )
         try:
             record = await self.checkin_store.get_today_record(user_id)
         except Exception as exc:
@@ -293,7 +380,7 @@ class CheckinCommandMixin:
             total_coins_after=profile.coins,
             total_affection_after=profile.affection,
             total_days_after=profile.total_days,
-            streak_days_after=profile.streak_days,
+            streak_days_after=effective_streak,
         )
         event.set_extra(
             "friend_card_checkin_state", "duplicate" if signed_today else "unsigned"
@@ -360,9 +447,9 @@ class CheckinCommandMixin:
             f"UID: {profile.user_id}",
             f"今日: {'已签到' if signed_today else '未签到'}",
             f"累计签到: {profile.total_days} 天",
-            f"连续签到: {profile.streak_days} 天",
+            f"连续签到: {effective_streak} 天",
             f"金币: {profile.coins}",
-            f"签到主题: {get_checkin_theme(preference.current_theme_id).name}",
+            f"签到主题: {get_checkin_theme(current_theme_id).name}",
             f"好感度: {profile.affection:.2f}（{affection_level(profile.affection)['name']}）",
             f"好感度加持: {boost_status_text(profile, today)}",
         ]
