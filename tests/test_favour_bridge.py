@@ -251,12 +251,16 @@ async def test_favour_unavailable_handles_all_commands_without_fallback_or_write
     assert ev_preview.stopped == [True]
     assert preview_out == ["Favour Ultra 尚未就緒，請稍後再試"]
 
-    # 6. cmd_friend_card opens menu without requiring Favour Ultra.
+    # 6. cmd_friend_card opens private menu without requiring Favour Ultra.
+    from unittest.mock import AsyncMock
     ev_menu = make_event()
+    dm_send = AsyncMock()
+    ev_menu.message_obj = SimpleNamespace(raw_message=SimpleNamespace(author=SimpleNamespace(send=dm_send)))
     await plugin.cmd_friend_card(ev_menu)
     assert ev_menu.stopped == [True]
-    assert len(ev_menu.sent) == 1
-    assert ev_menu.sent[0][0].title == "🐳 小鯨魚朋友卡"
+    assert ev_menu.sent == []
+    dm_send.assert_awaited_once()
+    assert dm_send.await_args.kwargs["embed"].title == "🐳 小鯨魚朋友卡"
 
     # Confirm zero writes occurred to the check-in database.
     store.favour_bridge = None

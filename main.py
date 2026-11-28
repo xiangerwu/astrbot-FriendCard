@@ -23,7 +23,7 @@ from .checkin.network import normalize_proxy_url
 from .checkin.shop import CheckinShopMixin
 from .checkin.migration import copy_legacy_database, snapshot_digest
 from .checkin.manager_api import ManagerApi
-from .checkin.discord_shop import open_friend_card, handle_shop_button
+from .checkin.discord_shop import DiscordMenuPrivacyLink, open_friend_card, handle_shop_button
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
@@ -48,6 +48,7 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
         self._status_handler = None
         self.manager_api = ManagerApi(self)
         self.image_quota = None
+        self.discord_menu_privacy = None
         self._checkin_flow_locks = weakref.WeakValueDictionary()
         self.proxy_url = normalize_proxy_url(self._cfg_str("network_proxy_url", ""))
         self.checkin_greeting = CheckinGreetingGenerator(context, proxy_url=self.proxy_url)
@@ -76,6 +77,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
             self.image_quota = ImageQuotaLink(self.context, self.checkin_store,
                 self._cfg_str("checkin_shop_timezone", "Asia/Taipei"))
             self.image_quota.install()
+            self.discord_menu_privacy = DiscordMenuPrivacyLink(self.context)
+            self.discord_menu_privacy.install()
             self.checkin_cache = CheckinCardCache(self.data_dir / "checkin_card_cache", timezone=zone)
             await asyncio.to_thread(self.checkin_cache.cleanup_expired, force=True)
             self.downloader = AvatarDownloader(self.data_dir / "temp", proxy_url=self.proxy_url)
@@ -96,6 +99,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
             logger.warning(f"{LOG_PREFIX} 節日資料更新失敗: error_type={type(exc).__name__}")
 
     async def terminate(self):
+        if self.discord_menu_privacy is not None:
+            self.discord_menu_privacy.close()
         if self.image_quota is not None:
             self.image_quota.close()
         self.manager_api.unregister()
@@ -118,6 +123,8 @@ class FriendCardPlugin(CheckinApplicationMixin, CheckinCommandMixin, CheckinShop
     async def connect_image_quota(self):
         if self.image_quota is not None:
             self.image_quota.install()
+        if self.discord_menu_privacy is not None:
+            self.discord_menu_privacy.install()
 
     @filter.on_plugin_loaded(priority=-100)
     async def image_plugin_loaded(self, metadata):
