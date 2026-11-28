@@ -612,19 +612,28 @@ async def test_friend_shop_buttons_when_favour_ultra_unavailable(tmp_path, monke
 @pytest.mark.asyncio
 async def test_open_friend_card_ephemeral_slash_and_guild_text_privacy():
     from astrbot.core.message.message_event_result import MessageEventResult
+    from astrbot_plugin_friend_card.checkin.discord_shop import _mark_ephemeral_deferred
+
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {}
 
-    # 1. Ephemeral-deferred slash command sends private menu directly without any public flash.
+    # 1. Ephemeral-deferred slash command (including __slots__-only Pycord Interaction)
+    # sends an ephemeral menu directly in the channel with zero public placeholder flash.
+    class SlottedInteraction:
+        __slots__ = ("id", "extras", "followup", "delete_original_response")
+
+        def __init__(self):
+            self.id = 987654321
+            self.extras = {}
+            self.followup = SimpleNamespace(send=AsyncMock())
+            self.delete_original_response = AsyncMock()
+
     e_slash = event()
     e_slash.chain_result = lambda chain: MessageEventResult(chain=chain)
     e_slash.is_slash_command = lambda: True
     e_slash.get_group_id = lambda: "channel-1"
-    raw_slash = SimpleNamespace(
-        _friend_card_ephemeral_deferred=True,
-        followup=SimpleNamespace(send=AsyncMock()),
-        delete_original_response=AsyncMock(),
-    )
+    raw_slash = SlottedInteraction()
+    _mark_ephemeral_deferred(raw_slash)
     e_slash.message_obj.raw_message = raw_slash
     await plugin.cmd_friend_card(e_slash)
     raw_slash.delete_original_response.assert_not_awaited()
@@ -636,48 +645,30 @@ async def test_open_friend_card_ephemeral_slash_and_guild_text_privacy():
     ]
     e_slash.send.assert_not_called()
 
-    # 2. Plain text /朋友卡 in a guild channel delivers menu via DM and never posts menu publicly.
+    # 2. Plain text /朋友卡 in a guild channel never sends a DM and never posts the menu publicly;
+    # it only sends a short auto-deleting hint pointing to the native /朋友卡 slash command.
     e_guild = event()
     e_guild.get_group_id = lambda: "channel-1"
     dm_send = AsyncMock()
-    react = AsyncMock()
     channel_send = AsyncMock()
     e_guild.message_obj.raw_message = SimpleNamespace(
         author=SimpleNamespace(send=dm_send),
-        add_reaction=react,
         channel=SimpleNamespace(send=channel_send),
     )
     await plugin.cmd_friend_card(e_guild)
-    dm_send.assert_awaited_once()
-    assert dm_send.await_args.kwargs["embed"].title == "🐳 小鯨魚朋友卡"
-    assert [b.label for b in dm_send.await_args.kwargs["view"].children] == [
-        "簽到", "商店", "成就", "農田", "展示"
-    ]
-    react.assert_awaited_once_with("📩")
-    channel_send.assert_not_called()
+    dm_send.assert_not_called()
+    channel_send.assert_awaited_once()
+    assert "/朋友卡" in channel_send.await_args.args[0]
+    assert "僅限你可見" in channel_send.await_args.args[0]
+    assert channel_send.await_args.kwargs["delete_after"] == 15.0
+    assert "embed" not in channel_send.await_args.kwargs
+    assert "view" not in channel_send.await_args.kwargs
     e_guild.send.assert_not_called()
-
-    # 3. If DM fails in a guild channel, never post the menu publicly; send an auto-deleting text hint.
-    e_closed_dm = event()
-    e_closed_dm.get_group_id = lambda: "channel-1"
-    closed_channel_send = AsyncMock()
-    e_closed_dm.message_obj.raw_message = SimpleNamespace(
-        author=SimpleNamespace(send=AsyncMock(side_effect=PermissionError("DMs closed"))),
-        add_reaction=AsyncMock(),
-        channel=SimpleNamespace(send=closed_channel_send),
-    )
-    await plugin.cmd_friend_card(e_closed_dm)
-    closed_channel_send.assert_awaited_once()
-    assert "/朋友卡" in closed_channel_send.await_args.args[0]
-    assert closed_channel_send.await_args.kwargs["delete_after"] == 15.0
-    assert "embed" not in closed_channel_send.await_args.kwargs
-    assert "view" not in closed_channel_send.await_args.kwargs
-    e_closed_dm.send.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_discord_menu_privacy_link_hooks_ephemeral_defer_and_syncs_individually():
-    from astrbot_plugin_friend_card.checkin.discord_shop import DiscordMenuPrivacyLink
+    from astrbot_plugin_friend_card.checkin.discord_shop import DiscordMenuPrivacyLink, _consume_ephemeral_deferred
 
     class FakeClient:
         def __init__(self):
@@ -729,6 +720,13 @@ async def test_discord_menu_privacy_link_hooks_ephemeral_defer_and_syncs_individ
         async def handle_msg(self, abm, followup):
             handled.append((abm, followup))
 
+    class SlottedInteraction:
+        __slots__ = ("id", "extras")
+
+        def __init__(self, interaction_id):
+            self.id = interaction_id
+            self.extras = {}
+
     adapter = FakeAdapter()
     original_factory = adapter._create_dynamic_callback
     context = SimpleNamespace(platform_manager=SimpleNamespace(platform_insts=[adapter]))
@@ -740,7 +738,7 @@ async def test_discord_menu_privacy_link_hooks_ephemeral_defer_and_syncs_individ
         assert callable(ephemeral_cb)
 
         defer = AsyncMock()
-        interaction = SimpleNamespace(id=555)
+        interaction = SlottedInteraction(555)
         followup = SimpleNamespace(send=AsyncMock())
         ctx = SimpleNamespace(
             defer=defer,
@@ -753,7 +751,7 @@ async def test_discord_menu_privacy_link_hooks_ephemeral_defer_and_syncs_individ
         )
         await ephemeral_cb(ctx)
         defer.assert_awaited_once_with(ephemeral=True)
-        assert getattr(interaction, "_friend_card_ephemeral_deferred", False) is True
+        assert _consume_ephemeral_deferred(interaction) is True
         assert len(handled) == 1
         abm, passed_followup = handled[0]
         assert abm.message_str == "朋友卡"
@@ -761,13 +759,15 @@ async def test_discord_menu_privacy_link_hooks_ephemeral_defer_and_syncs_individ
         assert abm.raw_message is interaction
         assert passed_followup is followup
 
-        # Live hot-reload sync registers /朋友卡 individually without deleting other commands.
+        # Live hot-reload sync registers /朋友卡 individually with zero options and without deleting other commands.
         assert await link.sync_slash_command(adapter) is True
         assert len(client.sync_calls) == 1
         assert client.sync_calls[0]["method"] == "individual"
         assert client.sync_calls[0]["delete_existing"] is False
-        assert [c.name for c in client.sync_calls[0]["commands"]] == ["朋友卡"]
-        # Second sync is a no-op once synced with our ephemeral callback.
+        synced_cmd = client.sync_calls[0]["commands"][0]
+        assert synced_cmd.name == "朋友卡"
+        assert synced_cmd.options == []
+        # Second sync is a no-op once synced with our zero-option ephemeral callback.
         assert await link.sync_slash_command(adapter) is True
         assert len(client.sync_calls) == 1
     finally:

@@ -13,8 +13,40 @@ from .favour_bridge import FavourUnavailableError, bind_favour_context
 
 FRIEND_CARD_COMMAND = "朋友卡"
 FRIEND_CARD_DESCRIPTION = "開啟朋友卡選單，使用簽到、商店、成就、農田與展示功能。"
-PUBLIC_FALLBACK_HINT = "為避免選單公開顯示，請改用 Discord 原生斜線指令 /朋友卡，或開啟伺服器私訊後再試。"
+PUBLIC_FALLBACK_HINT = "請使用 Discord 原生斜線指令 /朋友卡（輸入 / 後點選指令），選單就會以「僅限你可見」顯示在頻道中。"
 PUBLIC_FALLBACK_DELETE_AFTER = 15.0
+_EPHEMERAL_DEFERRED_TTL_SECONDS = 300.0
+_EPHEMERAL_DEFERRED_IDS: dict[str, float] = {}
+
+
+def _mark_ephemeral_deferred(interaction) -> None:
+    if interaction is None:
+        return
+    now = time.monotonic()
+    for key, expiry in list(_EPHEMERAL_DEFERRED_IDS.items()):
+        if expiry <= now:
+            _EPHEMERAL_DEFERRED_IDS.pop(key, None)
+    interaction_id = getattr(interaction, "id", None)
+    if interaction_id is not None:
+        _EPHEMERAL_DEFERRED_IDS[str(interaction_id)] = now + _EPHEMERAL_DEFERRED_TTL_SECONDS
+    extras = getattr(interaction, "extras", None)
+    if isinstance(extras, dict):
+        extras["friend_card_ephemeral_deferred"] = True
+
+
+def _consume_ephemeral_deferred(interaction) -> bool:
+    if interaction is None:
+        return False
+    marked = bool(getattr(interaction, "_friend_card_ephemeral_deferred", False))
+    extras = getattr(interaction, "extras", None)
+    if isinstance(extras, dict) and extras.pop("friend_card_ephemeral_deferred", False):
+        marked = True
+    interaction_id = getattr(interaction, "id", None)
+    if interaction_id is not None:
+        expiry = _EPHEMERAL_DEFERRED_IDS.pop(str(interaction_id), None)
+        if expiry is not None and expiry >= time.monotonic():
+            marked = True
+    return marked
 
 
 class DiscordMenuPrivacyLink:
@@ -41,57 +73,63 @@ class DiscordMenuPrivacyLink:
         return adapters
 
     @staticmethod
-    def _build_ephemeral_callback(adapter):
-        async def private_friend_card_callback(ctx, params=None):
-            try:
-                await asyncio.wait_for(ctx.defer(ephemeral=True), timeout=2.5)
-            except asyncio.TimeoutError:
-                logger.warning("[FriendCard] Discord 斜線指令 /朋友卡 defer 逾時")
-                return
-            except Exception as exc:
-                logger.warning(
-                    f"[FriendCard] Discord 斜線指令 /朋友卡 defer 失敗: error_type={type(exc).__name__}"
-                )
-                return
-
-            interaction = getattr(ctx, "interaction", None)
-            if interaction is not None:
-                with suppress(Exception):
-                    setattr(interaction, "_friend_card_ephemeral_deferred", True)
-
-            message_str = FRIEND_CARD_COMMAND if not params else f"{FRIEND_CARD_COMMAND} {params}"
-            channel = getattr(ctx, "channel", None)
-            abm = AstrBotMessage()
-            if channel is not None:
-                abm.type = adapter._get_message_type(channel, getattr(ctx, "guild_id", None))
-                if abm.type == MessageType.GROUP_MESSAGE:
-                    abm.group_id = adapter._get_channel_id(channel)
-                    group_name = adapter._get_group_name(channel)
-                    if abm.group and group_name:
-                        abm.group.group_name = group_name
-            else:
-                abm.type = (
-                    MessageType.GROUP_MESSAGE
-                    if getattr(ctx, "guild_id", None) is not None
-                    else MessageType.FRIEND_MESSAGE
-                )
-                if abm.type == MessageType.GROUP_MESSAGE:
-                    abm.group_id = str(getattr(ctx, "channel_id", ""))
-
-            abm.message_str = message_str
-            abm.sender = MessageMember(
-                user_id=str(ctx.author.id),
-                nickname=ctx.author.display_name,
+    async def _dispatch_ephemeral_friend_card(adapter, ctx, params=None):
+        try:
+            await asyncio.wait_for(ctx.defer(ephemeral=True), timeout=2.5)
+        except asyncio.TimeoutError:
+            logger.warning("[FriendCard] Discord 斜線指令 /朋友卡 defer 逾時")
+            return
+        except Exception as exc:
+            logger.warning(
+                f"[FriendCard] Discord 斜線指令 /朋友卡 defer 失敗: error_type={type(exc).__name__}"
             )
-            abm.message = [Plain(text=tw_output(message_str))]
-            abm.raw_message = interaction
-            bot_id = getattr(adapter, "bot_self_id", None) or getattr(
-                getattr(getattr(adapter, "client", None), "user", None), "id", None
+            return
+
+        interaction = getattr(ctx, "interaction", None)
+        _mark_ephemeral_deferred(interaction)
+
+        message_str = FRIEND_CARD_COMMAND if not params else f"{FRIEND_CARD_COMMAND} {params}"
+        channel = getattr(ctx, "channel", None)
+        abm = AstrBotMessage()
+        if channel is not None:
+            abm.type = adapter._get_message_type(channel, getattr(ctx, "guild_id", None))
+            if abm.type == MessageType.GROUP_MESSAGE:
+                abm.group_id = adapter._get_channel_id(channel)
+                group_name = adapter._get_group_name(channel)
+                if abm.group and group_name:
+                    abm.group.group_name = group_name
+        else:
+            abm.type = (
+                MessageType.GROUP_MESSAGE
+                if getattr(ctx, "guild_id", None) is not None
+                else MessageType.FRIEND_MESSAGE
             )
-            abm.self_id = str(bot_id) if bot_id is not None else ""
-            abm.session_id = str(getattr(ctx, "channel_id", ""))
-            abm.message_id = str(getattr(interaction, "id", ""))
-            await adapter.handle_msg(abm, getattr(ctx, "followup", None))
+            if abm.type == MessageType.GROUP_MESSAGE:
+                abm.group_id = str(getattr(ctx, "channel_id", ""))
+
+        abm.message_str = message_str
+        abm.sender = MessageMember(
+            user_id=str(ctx.author.id),
+            nickname=ctx.author.display_name,
+        )
+        abm.message = [Plain(text=tw_output(message_str))]
+        abm.raw_message = interaction
+        bot_id = getattr(adapter, "bot_self_id", None) or getattr(
+            getattr(getattr(adapter, "client", None), "user", None), "id", None
+        )
+        abm.self_id = str(bot_id) if bot_id is not None else ""
+        abm.session_id = str(getattr(ctx, "channel_id", ""))
+        abm.message_id = str(getattr(interaction, "id", ""))
+        await adapter.handle_msg(abm, getattr(ctx, "followup", None))
+
+    @classmethod
+    def _build_ephemeral_callback(cls, adapter, *, accept_params: bool = True):
+        if accept_params:
+            async def private_friend_card_callback(ctx, params=None):
+                await cls._dispatch_ephemeral_friend_card(adapter, ctx, params)
+        else:
+            async def private_friend_card_callback(ctx):
+                await cls._dispatch_ephemeral_friend_card(adapter, ctx)
 
         private_friend_card_callback._friend_card_ephemeral = True
         return private_friend_card_callback
@@ -144,7 +182,7 @@ class DiscordMenuPrivacyLink:
 
         guild_id = getattr(adapter, "guild_id", None)
         guild_ids = [guild_id] if guild_id else None
-        callback = self._build_ephemeral_callback(adapter)
+        callback = self._build_ephemeral_callback(adapter, accept_params=False)
         existing = [
             cmd
             for cmd in list(getattr(client, "pending_application_commands", ()) or ())
@@ -153,6 +191,7 @@ class DiscordMenuPrivacyLink:
         if any(
             getattr(cmd, "id", None)
             and getattr(getattr(cmd, "callback", None), "_friend_card_ephemeral", False)
+            and not getattr(cmd, "options", None)
             for cmd in existing
         ):
             return True
@@ -213,26 +252,6 @@ def shop_embed(title, description, fields=(), *, error=False):
                         fields=list(fields), footer="小鯨魚朋友卡 · 白飯小舖")
 
 
-async def _send_dm_menu(raw_message, chain) -> bool:
-    author = getattr(raw_message, "author", None)
-    sender = getattr(author, "send", None)
-    if not callable(sender):
-        return False
-    kwargs = {"embed": chain[0].to_discord_embed()}
-    if len(chain) > 1:
-        kwargs["view"] = action_rows_to_discord_view(chain[1:])
-    try:
-        await sender(**kwargs)
-    except Exception as exc:
-        logger.warning(f"[FriendCard] 朋友卡選單私訊發送失敗: error_type={type(exc).__name__}")
-        return False
-    add_reaction = getattr(raw_message, "add_reaction", None)
-    if callable(add_reaction):
-        with suppress(Exception):
-            await add_reaction("📩")
-    return True
-
-
 async def _send_public_privacy_hint(event, raw_message) -> None:
     hint = tw_output(PUBLIC_FALLBACK_HINT)
     channel = getattr(raw_message, "channel", None)
@@ -266,7 +285,7 @@ async def open_friend_card(plugin, event):
     ])]
     if event.is_slash_command():
         interaction = event.message_obj.raw_message
-        if getattr(interaction, "_friend_card_ephemeral_deferred", False):
+        if _consume_ephemeral_deferred(interaction):
             await send_private_page(interaction, menu)
             return
         # Fallback if AstrBot deferred publicly: consume that first response
@@ -278,8 +297,6 @@ async def open_friend_card(plugin, event):
     group_id = getattr(event, "get_group_id", lambda: "")()
     if group_id:
         raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
-        if await _send_dm_menu(raw, menu):
-            return
         await _send_public_privacy_hint(event, raw)
         return
     await event.send(event.chain_result(menu))
