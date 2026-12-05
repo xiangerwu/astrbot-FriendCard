@@ -45,12 +45,14 @@ def _button(uid, page, label, operation=None, *, selected=False, **args):
 
 
 def production_map(levels, selected=None):
-    """One left-to-right row for message content, which Discord does not cap at embed width."""
-    # Each station spans six display columns; levels sit under them, arrows take three.
-    names = " → ".join(STATION_ICONS[i] + STATION_STRIP[i] for i in range(9))
-    marks = "   ".join(("▲" if i == selected else " ") + (f"LV {level}" if level else "未建")
-                       + " " for i, level in enumerate(levels))
-    return f"```\n{names}\n{marks.rstrip()}\n```"
+    """One left-to-right line; each station carries its own level, so wrapping cannot misalign them."""
+    # ponytail: word joiners and a no-break space keep icon, name and level on one line;
+    # Discord may only wrap at the arrows between stations.
+    units = [STATION_ICONS[i] + "\u2060" + "\u2060".join(name) + "\u00a0"
+             + (f"LV{level}" if level else "未\u2060建") for i, (name, level) in enumerate(zip(STATION_STRIP, levels))]
+    if selected is not None:
+        units[selected] = f"__**{units[selected]}**__"
+    return " → ".join(units)
 
 
 def _station_rows(uid, selected=None):
@@ -127,39 +129,41 @@ def _station(uid, state, index):
     level = state["levels"][index]
     rates = station_rates(state)
     cost = state["upgrade_prices"][index]
-    capacity = f"{rates[index]} {UNITS[index]}"
-    if cost is not None:
+    unit = UNITS[index]
+    capacity = f"{rates[index]} {unit}"
+    if cost is None:
+        capacity += " · 已滿級"
+    else:
         upgraded = {**state, "levels": [*state["levels"]]}
         upgraded["levels"][index] += 1
-        capacity += f"\n下一級 {station_rates(upgraded)[index]}"
+        capacity += f" · {'下一級' if level else '購入後'} {station_rates(upgraded)[index]} {unit}"
     stock = state["stock"]
     if index in (0, 1):
         inventory = f"{ACRES[state['levels'][0]]} 甲田 · 田邊 {stock['field']} 袋"
     elif index in (2, 3):
-        inventory = f"濕穀 {stock['wet']} · 乾穀 {stock['dry']} 公斤"
+        inventory = f"濕穀 {stock['wet']} 公斤 · 乾穀 {stock['dry']} 公斤"
     elif index in (4, 5):
         inventory = f"乾穀 {stock['grain']} 公斤 · 成米 {sum(stock['milled'])} 份"
     elif index in (6, 7):
-        inventory = f"冷凍艙 {sum(stock['frozen'])}/{rates[6]} 份"
+        inventory = f"冷凍艙 {sum(stock['frozen'])} / {rates[6]} 份"
     else:
         inventory = f"待下鍋 {sum(stock['kitchen'])} 份 · 待領 {state['pending']} 碗"
-    fields = [
-        {"name": "等級", "value": f"LV {level} / 6" if level else "未建", "inline": True},
-        {"name": "容量" if index == 6 else "產能", "value": capacity, "inline": True},
-        {"name": "庫存", "value": inventory, "inline": True},
-    ]
+    lines = [f"**等級**　{f'LV{level} / 6' if level else '未建'}",
+             f"**{'容量' if index == 6 else '產能'}**　{capacity}",
+             f"**庫存**　{inventory}"]
+    if index == 4:
+        lines.append(f"**米種**　碾製{RECIPE_NAMES[state['recipe']]}")
     nav = [_button(uid, FIRST + (index - 1) % 9, "◀ 上一站")]
     if cost is not None:
         word = "升級" if level else "購入"
         nav.append(_button(uid, page, f"{word} · {cost} 碗", "upgrade" if level else "buy",
                            value=index, level=level, price=cost))
     if index == 4:
-        fields.append({"name": "米種", "value": f"碾製{RECIPE_NAMES[state['recipe']]}", "inline": True})
         nav.extend(_button(uid, page, f"改碾{name}", "recipe", value=i)
                    for i, (name, unlock) in enumerate(zip(RECIPE_NAMES, RECIPE_LEVELS))
                    if level >= unlock and i != state["recipe"])
     nav.append(_button(uid, FIRST + (index + 1) % 9, "下一站 ▶"))
-    embed = shop_embed(f"{STATION_ICONS[index]} {STATIONS[index]} · {index + 1}/9", None, fields)
+    embed = shop_embed(f"{STATION_ICONS[index]} {STATIONS[index]} · {index + 1}/9", "\n".join(lines))
     rows = [*_station_rows(uid, index), ActionRow(buttons=nav),
             ActionRow(buttons=[_button(uid, page, "📖 手冊", origin=page), _button(uid, 0, "回總覽")])]
     return embed, rows
@@ -172,16 +176,20 @@ def factory_page(uid, state, page, receipt=""):
     if receipt:
         embed.fields.append({"name": "本次操作", "value": receipt, "inline": False})
     embed.footer = ("僅本人可見" if index is None else
-                    f"錢包 {state['coins']} 碗 · 全廠日產 {state['daily_production']} 碗 · 僅本人可見")
+                    f"錢包 {state['coins']} 碗 · 全廠日產 {state['daily_production']} 碗／日 · 僅本人可見")
     return production_map(state["levels"], index), [embed, *rows]
 
 
 def manual_page(uid, page, origin):
     pages = _manual_pages()
-    title, body = pages[page]
-    chapter = title.split()[0]
+    heading, body = pages[page]
+    # Headings read "產線 1/9：農田"; the selected tab already names the chapter.
+    chapter, rest = heading.split(maxsplit=1)
+    counter, title = rest.split("：", 1)
+    if not counter.endswith("/1"):
+        title += f" · {counter}"
     embed = shop_embed("📖 " + title, body)
-    embed.footer = f"白飯工廠手冊 · {page + 1}/{len(pages)}"
+    embed.footer = "白飯工廠手冊"
     tabs = [_button(uid, start, name, selected=name == chapter, origin=origin) for name, start in TABS.items()]
     nav = []
     if page:
