@@ -17,4 +17,4 @@ git archive --format=zip --prefix=astrbot_plugin_friend_card/ --output="Progress
 
 ## 發布美術
 
-`logo.png` 是透明背景的方形小鯨魚圖示，中英文 README 共用 `assets/intro.png`。原版人物橫幅保留在頁首。另存的玩法插畫 `assets/friend-card-release.png` 以簽到章、徽章及飯碗介紹玩法。新版圖示與玩法插畫由 ImageGen 於 2026-12-06 產生。
+`logo.png` 是透明背景的方形人物頭像，取自原橫幅藍髮角色的造型，保留鯨魚髮夾，中英文 README 共用 `assets/intro.png`。原版人物橫幅保留在頁首。另存的玩法插畫 `assets/friend-card-release.png` 以簽到章、徽章及飯碗介紹玩法。新版圖示與玩法插畫由 ImageGen 於 2026-12-06 產生。
