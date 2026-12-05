@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.8.8** refreshes the whale icon, keeps the original character banner and adds a rice-themed illustration, an English installation guide and ZIP packaging instructions. [Full changelog](CHANGELOG.md)
+**v0.8.9** credits xiangerwu as the plugin author and updates the icon to the mascot holding her friend card. [Full changelog](CHANGELOG.md)

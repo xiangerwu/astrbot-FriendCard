@@ -58,4 +58,4 @@ https://github.com/xiangerwu/astrbot-FriendCard
 
 ## 版本更新
 
-**v0.8.8** 更新了小鯨魚圖示，保留原版人物橫幅，並新增白飯玩法插畫、英文安裝指南與 ZIP 打包說明。[完整更新紀錄](CHANGELOG.md)
+**v0.8.9** 更正插件作者為 xiangerwu，並更新為托腮持卡的人物圖示。[完整更新紀錄](CHANGELOG.md)
