@@ -1,6 +1,6 @@
 # 朋友卡打包與發布
 
-安裝識別名為 `astrbot_plugin_friend_card`。保留原作者與 MIT 授權。版本在 `metadata.yaml`、`main.py`、中文 README 及版本契約測試保持一致，玩家可從 CHANGELOG 查閱變更。
+安裝識別名為 `astrbot_plugin_friend_card`。朋友卡的插件作者為 `xiangerwu`；上游程式碼的版權署名保留於 MIT 授權檔。版本在 `metadata.yaml`、`main.py`、中文 README 及版本契約測試保持一致，玩家可從 CHANGELOG 查閱變更。
 
 1. 在朋友卡倉庫根目錄用專案測試環境執行 `python -m pytest -q tests`。確認中英文 README 的圖片和文件連結可讀。
 2. 核對暫存差異，只提交這次發布的內容。從提交打包，避免工作樹中的資料庫、開發稿或憑證進入 ZIP。
