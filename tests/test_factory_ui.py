@@ -22,7 +22,12 @@ async def test_factory_private_pages_and_purchase(tmp_path):
             view = await discord_view(chain[1:])
             ids = [button.custom_id for button in view.children]
             assert len(ids) == len(set(ids)), f"Duplicate Discord button ID on page {i}"
-        assert not panel[0].fields
+        if i == 0:
+            fields = panel[0].to_discord_embed().fields
+            assert [f.name for f in fields] == ["錢包", "預估日產", "待領白飯", "運轉狀態"]
+            assert [f.inline for f in fields] == [True, True, True, False]
+        else:
+            assert not panel[0].fields
         assert [b.label for b in panel[-1].buttons] == ["手冊", "回總覽" if 2 <= i <= 10 else "回上層"]
 
     async def press(data, private=True, sender="123", click_id=789):

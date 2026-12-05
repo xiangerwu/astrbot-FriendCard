@@ -45,11 +45,11 @@ def _button(uid, page, label, operation=None, *, selected=False, **args):
 def production_map(levels, selected=None):
     lines = []
     for group, indices in enumerate(((0, 1, 2), (5, 4, 3), (6, 7, 8))):
-        arrow = " ← " if group == 1 else " → "
+        arrow = "  ←  " if group == 1 else "  →  "
         lines.append(arrow.join(STATION_ICONS[i] + STATION_STRIP[i] for i in indices))
-        lines.append("   ".join(f"{'▲' if i == selected else ' '}LV {levels[i]} " for i in indices))
+        lines.append("     ".join(f"{'▲' if i == selected else ' '}LV {levels[i]} " for i in indices))
         if group < 2:
-            lines.append(" " * (20 if group == 0 else 2) + "↓")
+            lines.extend(["", " " * (24 if group == 0 else 2) + "↓", ""])
     return "```\n" + "\n".join(lines) + "\n```"
 
 
@@ -57,10 +57,17 @@ def factory_page(uid, state, page, receipt=""):
     title = _manual_pages()[page][0]
     tab = title.split()[0]
     buttons = []
+    fields = []
     status = f"🍚 錢包 **{state['coins']}** 碗　·　預估日產 **{state['daily_production']}** 碗"
     if page == 0:
         owned = sum(level > 0 for level in state["levels"])
-        status += f"\n已建 {owned}/9 站　·　待領 {state['pending']} 碗"
+        status = f"已建設施　**{owned} / 9**"
+        fields = [
+            {"name": label, "value": f"**{value}** {unit}", "inline": True}
+            for label, value, unit in (("錢包", state["coins"], "碗"),
+                                       ("預估日產", state["daily_production"], "碗／日"),
+                                       ("待領白飯", state["pending"], "碗"))
+        ]
     elif tab == "產線":
         index = page - TABS[tab]
         level = state["levels"][index]
@@ -117,15 +124,18 @@ def factory_page(uid, state, page, receipt=""):
     if page == 0 or tab == "產線":
         status = production_map(state["levels"], index if tab == "產線" else None) + "\n" + status
         if page == 0:
+            hint = ""
             if not owned:
-                status += "\n🌱 從「設施」買第一甲田 · 5 碗"
+                hint = "🌱 從「設施」買第一甲田 · 5 碗"
             elif state["maintenance_cost"] and not state["maintained"]:
-                status += "\n🔧 設備等待維護"
+                hint = "🔧 設備等待維護 · 點「每日」繳費後恢復運轉"
             elif state["last"] >= state["active_until"]:
-                status += "\n🌾 農田休耕中，簽到後恢復生產"
+                hint = "🌾 農田休耕中，簽到後恢復生產"
             elif state["stock"]["field"] and station_rates(state)[0] > station_rates(state)[1]:
-                status += f"\n🚂 田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
-    embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else ("白飯工廠" if page == 0 else tab)), status)
+                hint = f"🚂 田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
+            if hint:
+                fields.append({"name": "運轉狀態", "value": hint, "inline": False})
+    embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else ("白飯工廠" if page == 0 else tab)), status, fields)
     if receipt:
         embed.fields.append({"name": "本次操作", "value": receipt, "inline": False})
     rows = []
