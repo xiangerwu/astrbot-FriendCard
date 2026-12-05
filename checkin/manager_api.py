@@ -114,8 +114,6 @@ class ManagerApi:
                 limits = spec.get("slider", {})
                 if limits and not limits["min"] <= value <= limits["max"]:
                     raise ValueError(f"{spec['description']}超出範圍")
-                if key == "checkin_affection_amount" and round(value, 2) != value:
-                    raise ValueError("好感度增加量最多兩位小數")
         rewards = self.settings_data()["values"]["checkin_basic"] | groups.get("checkin_basic", {})
         validate_reward_ranges((rewards["checkin_rice_min"], rewards["checkin_rice_max"]),
             (rewards["checkin_affection_min"], rewards["checkin_affection_max"]))

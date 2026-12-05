@@ -110,7 +110,7 @@ class CheckinCommandMixin:
                     greeting_attribution=attribution,
                     secondary_note=content.secondary_note,
                 )
-                preview_profile = self._checkin_profile_from_record(record)
+                preview_profile = self._checkin_profile_from_record(record, profile.daily_rice_production)
                 result = CheckinResult(
                     profile=preview_profile,
                     record=record,
@@ -402,7 +402,7 @@ class CheckinCommandMixin:
                 rendered, _tier = await self._get_cached_checkin_card(
                     event,
                     cache=cache,
-                    profile=self._checkin_profile_from_record(record),
+                    profile=self._checkin_profile_from_record(record, profile.daily_rice_production),
                     record=record,
                     background=background,
                     bot_name=self._cfg_str("checkin_bot_name", "小鯨魚"),
@@ -412,7 +412,7 @@ class CheckinCommandMixin:
                 if rendered is None:
                     rendered, _tier = await self._render_checkin_card_with_fallback(
                         event,
-                        profile=self._checkin_profile_from_record(record),
+                        profile=self._checkin_profile_from_record(record, profile.daily_rice_production),
                         record=record,
                         background=background,
                         bot_name=self._cfg_str("checkin_bot_name", "小鯨魚"),
@@ -424,7 +424,7 @@ class CheckinCommandMixin:
             else:
                 rendered, _tier = await self._render_checkin_card_with_fallback(
                     event,
-                    profile=self._checkin_profile_from_record(record),
+                    profile=self._checkin_profile_from_record(record, profile.daily_rice_production),
                     record=record,
                     background=background,
                     bot_name=self._cfg_str("checkin_bot_name", "小鯨魚"),

@@ -1,15 +1,26 @@
 """Discord Embed storefront; orders always travel through AstrBot command filters."""
 import asyncio
-from contextlib import suppress
 import math
 import time
+from contextlib import suppress
+from inspect import isawaitable
 
 from astrbot.api import logger
-from astrbot.api.message_components import ActionRow, BaseMessageComponent, Button, Plain
+from astrbot.api.message_components import (
+    ActionRow,
+    BaseMessageComponent,
+    Button,
+    Plain,
+)
 from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType
-from astrbot.core.platform.sources.discord.components import DiscordEmbed, action_rows_to_discord_view
+from astrbot.core.platform.sources.discord.components import (
+    DiscordEmbed,
+    action_rows_to_discord_view,
+)
+
 from ..tw_output import tw_output
 from .favour_bridge import FavourUnavailableError, bind_favour_context
+from .management_store import affection_price
 
 FRIEND_CARD_COMMAND = "朋友卡"
 FRIEND_CARD_DESCRIPTION = "開啟朋友卡選單，使用簽到、商店、成就、農田與展示功能。"
@@ -272,7 +283,7 @@ async def open_friend_card(plugin, event):
         await event.send(event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。")))
         return
     uid = str(event.get_sender_id())
-    embed = shop_embed("🐳 小鯨魚朋友卡", "簽到領取今日獎勵、查看成就或展示自己的雙面朋友卡。農田準備中。")
+    embed = shop_embed("🐳 小鯨魚朋友卡", "簽到領取今日獎勵、查看成就或展示自己的雙面朋友卡，也能在農田經營白飯工廠。")
     embed.footer = "小鯨魚朋友卡"
     menu = [embed, ActionRow(buttons=[
         Button(id="friend_card.shop", label=label,
@@ -280,7 +291,7 @@ async def open_friend_card(plugin, event):
             action=Button.CallbackAction(data={"uid": uid, "page": page, "action": action}))
         for index, (label, action, page) in enumerate((
             ("簽到", "checkin", 0), ("商店", "open", 0),
-            ("成就", "achievements", 1), ("農田", "unavailable", 2),
+            ("成就", "achievements", 1), ("農田", "factory", 0),
             ("展示", "display", 0)))
     ])]
     if event.is_slash_command():
@@ -302,16 +313,22 @@ async def open_friend_card(plugin, event):
     await event.send(event.chain_result(menu))
 
 
+async def discord_view(rows):
+    view = action_rows_to_discord_view(rows)
+    return await view if isawaitable(view) else view
+
+
 async def send_private_page(interaction, chain):
     kwargs = {"embed": chain[0].to_discord_embed(), "ephemeral": True}
     if len(chain) > 1:
-        kwargs["view"] = action_rows_to_discord_view(chain[1:])
+        kwargs["view"] = await discord_view(chain[1:])
     await interaction.followup.send(**kwargs)
 
 
-async def handle_shop(plugin, event, product, quantity):
+async def handle_shop(plugin, event, product, quantity, *, public_quota=False, quoted_price=None):
     if event.get_platform_name() != "discord":
         return event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。"))
+    notice = None
     try:
         if not plugin._cfg_bool("checkin_enabled", True):
             raise ValueError("朋友卡目前暫停營業")
@@ -329,8 +346,7 @@ async def handle_shop(plugin, event, product, quantity):
                 raise ValueError("好感度商品尚未上架")
             async with bind_favour_context(plugin, event):
                 result = await plugin.checkin_store.balance_operation(**order, kind="affection",
-                    price=plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000),
-                    amount=plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000))
+                    price=plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000), quoted_price=quoted_price)
             detail = f"好感度 **+{result['affection_added']:.2f}**\n目前好感度：**{result['affection']:.2f}**"
         elif product in ("生圖", "生图"):
             if not plugin._cfg_bool("checkin_omnidraw_link_enabled", False):
@@ -344,6 +360,8 @@ async def handle_shop(plugin, event, product, quantity):
                 daily_max=plugin._cfg_int("checkin_omnidraw_quota_daily_max", 10, 0, 30))
             zone = plugin._cfg_str("checkin_shop_timezone", "Asia/Taipei")
             detail = f"生圖額度 **+{result['quota_added']} 張**\n有效日期：**{result['quota_date']}**（{zone}，當日午夜到期）"
+            if public_quota and not result['duplicate']:
+                notice = (result, zone)
         else:
             raise ValueError("請使用商店內的購買按鈕")
         title = "這筆訂單已完成" if result["duplicate"] else "購買完成"
@@ -356,6 +374,10 @@ async def handle_shop(plugin, event, product, quantity):
     except Exception as exc:
         logger.error(f"[FriendCard] 商店處理失敗: error_type={type(exc).__name__}")
         embed = shop_embed("商店暫時忙碌", "請稍後查詢白飯與交易紀錄；同一則訊息重送不會重複扣款。", error=True)
+    if notice:
+        from .quota_notice import notify_quota_purchase
+        if await notify_quota_purchase(plugin, event, *notice):
+            return None
     return event.chain_result([embed])
 
 
@@ -372,11 +394,21 @@ async def shop_page(plugin, event, page):
     offer = None
     if page == 0:
         price = plugin._cfg_int("checkin_affection_price", 200, 1, 1_000_000)
-        amount = plugin._cfg_float("checkin_affection_amount", 1.0, 0.01, 1000)
         enabled = plugin._cfg_bool("checkin_affection_product_enabled", False)
-        detail = f"售價　**{price} 白飯／份**\n內容　好感度 **+{amount:.2f}**"
+        unavailable = False
+        if enabled:
+            try:
+                async with bind_favour_context(plugin, event):
+                    profile = await plugin.checkin_store.find_profile(uid)
+                    price = affection_price(profile.affection if profile else 0, price)
+            except FavourUnavailableError:
+                unavailable = True
+        detail = f"售價　**{price} 白飯／份**\n內容　好感度 **+1**\n限購　每日 20 點，買完最多 300 點"
         label = f"購買一份 · {price} 白飯"
-        offer = [price, amount]
+        if unavailable:
+            detail, label = "Favour Ultra 尚未就緒，暫時無法報價。", "查看好感度商品"
+            price = None
+        offer = [price, 1]
     elif page == 1:
         price = plugin._cfg_int("checkin_omnidraw_quota_cost", 75, 0, 300)
         cap = plugin._cfg_int("checkin_omnidraw_quota_daily_max", 10, 0, 30)
@@ -457,8 +489,12 @@ async def handle_shop_button(plugin, event):
         text = "\n\n".join(f"{d['name']} [{d['description']}]\n（{d['rule']}）" for d in FRIEND_ACHIEVEMENTS)
         await interaction.followup.send(text, ephemeral=True)
         return
+    if action == "factory":
+        from .factory_ui import handle_factory
+        await handle_factory(plugin, event, interaction, data)
+        return
     if action == "unavailable" and type(page) is int and page == 2:
-        await interaction.followup.send("農田尚未開放，敬請期待。", ephemeral=True)
+        await interaction.followup.send("請重新使用 /朋友卡，從新版農田入口開啟工廠。", ephemeral=True)
         return
     if type(page) is not int or page not in (0, 1, 2) or action not in ("open", "page", "buy"):
         await interaction.followup.send("商店按鈕資料無效，請重新開啟 /朋友卡。", ephemeral=True)
@@ -477,9 +513,10 @@ async def handle_shop_button(plugin, event):
         if len(current) < 3 or data.get("offer") != current[2].buttons[0].action.data["offer"]:
             await interaction.followup.send("商品已更新或暫停販售，請查看更新後的頁面。", ephemeral=True)
         else:
-            result = await handle_shop(plugin, event, "好感" if page == 0 else "生圖", "" if page == 0 else "1")
-            await interaction.followup.send(embed=result.chain[0].to_discord_embed(), ephemeral=True)
+            result = await handle_shop(plugin, event, "好感" if page == 0 else "生圖", "" if page == 0 else "1", public_quota=page == 1, quoted_price=data["offer"][0] if page == 0 else None)
+            if result is not None:
+                await interaction.followup.send(embed=result.chain[0].to_discord_embed(), ephemeral=True)
             current = await shop_page(plugin, event, page)
     # Discord has already deferred the component interaction; edit its source message.
     await interaction.edit_original_response(embed=current[0].to_discord_embed(),
-        view=action_rows_to_discord_view(current[1:]))
+        view=await discord_view(current[1:]))

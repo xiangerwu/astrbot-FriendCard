@@ -254,9 +254,8 @@ class CheckinShopMixin:
             "金币可购买好感度加持、解锁签到主题。",
         ]
         if self._cfg_bool("checkin_affection_product_enabled", False):
-            price = self._cfg_int("checkin_affection_price", 100, 1, 1_000_000)
-            amount = self._cfg_float("checkin_affection_amount", 0.1, 0.01, 1000)
-            lines.append(f"簽到商店 好感 - 好感度 +{amount:.2f}，{price} 白飯")
+            price = self._cfg_int("checkin_affection_price", 200, 1, 1_000_000)
+            lines.append(f"簽到商店 好感 - 好感度 +1（每日限買 20 點，購買後最多 300 點），150 以下 {price} 白飯，超過 150 收 1000、200 起收 1500、250 起收 3000")
         lines.extend(
             item.render_line()
             for item in build_checkin_shop_items(

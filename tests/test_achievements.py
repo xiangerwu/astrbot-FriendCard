@@ -18,7 +18,7 @@ def test_badge_sources_have_identical_complete_silhouettes():
         with Image.open(root / "assets/achievements" / (definition["id"] + ".png")) as image:
             assert image.size == (512, 512)
             channel = image.getchannel("A")
-            assert channel.getbbox() == (42, 10, 470, 503)
+            assert channel.getbbox() == (42, 10, 470, 502)
             if alpha is None:
                 alpha = channel.tobytes()
             assert channel.tobytes() == alpha
@@ -42,7 +42,7 @@ async def test_achievement_lifecycle_and_persistence(tmp_path):
     await store.count_ciallo("123", "9", "你好CIALLO！")
     await store.count_ciallo("123", "10", "ciallo")
     with sqlite3.connect(store._db_path) as conn:
-        conn.execute("UPDATE checkin_users SET streak_days=30,affection=150,last_checkin_date='2026-11-27' WHERE user_id='123'")
+        conn.execute("UPDATE checkin_users SET streak_days=10,affection=150,last_checkin_date='2026-11-27' WHERE user_id='123'")
     row = (await store.achievement_data())["members"][0]
     assert row["month_friend"] and row["friendly"] and row["ciallo"]
     assert row["ciallo_count"] == 10
@@ -69,7 +69,7 @@ async def test_achievement_lifecycle_and_persistence(tmp_path):
     row = (await store.achievement_data())["members"][0]
     assert row["ciallo"] and not row["patron"]
     with sqlite3.connect(store._db_path) as conn:
-        conn.execute("UPDATE checkin_users SET streak_days=30,last_checkin_date='2026-11-29' WHERE user_id='123'")
+        conn.execute("UPDATE checkin_users SET streak_days=10,last_checkin_date='2026-11-29' WHERE user_id='123'")
     store.favour_bridge = SimpleNamespace(read=lambda uid: 150)
     assert (await store.achievement_data())["members"][0]["friendly"]
     assert (await store.achievement_data())["members"][0]["month_friend"]
@@ -128,6 +128,8 @@ async def test_upgrade_keeps_v1_records_and_backs_up_before_migration(tmp_path):
             pass
         def _init_achievement_progress_schema(self):
             pass
+        def _checkin_badge_order(self, *args):
+            pass
     old = V1Store(tmp_path)
     await old.checkin(user_id="123", username="朋友", bot_name="鯨")
     before = await old.export_snapshot()
@@ -144,8 +146,9 @@ async def test_manual_progress_follows_rules_without_changing_balances(tmp_path)
     store.today_key = lambda: "2026-11-28"
     await store.checkin(user_id="123", username="朋友", bot_name="鯨")
     before = await store.export_snapshot()
-    await store.set_achievement_progress("123", "month_friend", 29)
-    assert (await store.achievement_data())["members"][0]["streak_days"] == 29
+    await store.set_achievement_progress("123", "month_friend", 9)
+    assert (await store.achievement_data())["members"][0]["streak_days"] == 9
+    assert not (await store.achievement_data())["members"][0]["achievements"]["month_friend"]["unlocked"]
     for i in range(5):
         await store.count_ciallo("123", str(i), "ciallo")
     await store.set_achievement_progress("123", "ciallo", 2)
@@ -165,10 +168,30 @@ async def test_manual_progress_follows_rules_without_changing_balances(tmp_path)
     assert not (await store.achievement_data())["members"][0]["month_friend"]
     await store.checkin(user_id="123", username="朋友", bot_name="鯨")
     assert (await store.achievement_data())["members"][0]["streak_days"] == 1
-    for kind, value in (("friendly", 150), ("ciallo", -1), ("month_friend", 31), ("ciallo", True)):
+    for kind, value in (("friendly", 150), ("ciallo", -1), ("month_friend", 11), ("ciallo", True)):
         with pytest.raises(ValueError):
             await store.set_achievement_progress("123", kind, value)
-    await store.set_achievement_progress("new", "month_friend", 30)
+    await store.set_achievement_progress("new", "month_friend", 10)
     assert (await store.achievement_data())["members"][1]["month_friend"]
     assert await store.find_profile("new") is None
     assert store._db_path.with_name("checkin.before-manager-v3.sqlite3").exists()
+
+
+@pytest.mark.asyncio
+async def test_card_packs_badges_in_acquisition_order(tmp_path):
+    store = CheckinStore(tmp_path)
+    store.now_iso = lambda: "2026-12-05T12:00:00+08:00"
+    await store.set_achievement_progress("u", "ciallo", 10)
+    await store.set_patron("u", True)
+    await store.set_achievement_progress("u", "month_friend", 10)
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.checkin_store = CheckinStore(tmp_path)
+
+    def displayed():
+        return [badge["id"] for badge in plugin._friend_card_achievements("u")]
+
+    assert displayed() == ["ciallo", "patron", "month_friend"]
+    await store.set_patron("u", False)
+    assert displayed() == ["ciallo", "month_friend"]
+    await store.set_patron("u", True)
+    assert displayed() == ["ciallo", "month_friend", "patron"]

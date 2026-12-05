@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_fork_has_independent_identity_and_no_removed_runtime_modules():
     main = importlib.import_module("astrbot_plugin_friend_card.main")
     assert main.PLUGIN_NAME == "astrbot_plugin_friend_card"
-    assert main.PLUGIN_VERSION == "v0.7.18"
+    assert main.PLUGIN_VERSION == "v0.8.0"
     assert "discord" in (ROOT / "metadata.yaml").read_text(encoding="utf-8")
     for directory in ("pixiv", "tools", "plugin_api"):
         assert not (ROOT / directory).exists()
@@ -72,12 +72,12 @@ async def test_initialized_plugin_signin_duplicate_status_and_shutdown(tmp_path,
     previous = favour_bridge._default
     plugin = FriendCardPlugin(context, {"checkin_avatar_enabled": False, "checkin_greeting_mode": "local"})
     rendered = []
-    async def render(template, data, **kwargs):
+    async def render(data, size):
         rendered.append(data)
         output = tmp_path / f"render-{len(rendered)}.jpg"
         Image.new("RGBA", (3080, 945), "white").save(output, format="PNG")
         return str(output)
-    plugin.html_render = render
+    plugin._draw_card = render
     extra = {}
     event = SimpleNamespace(
         get_sender_id=lambda: "123", get_sender_name=lambda: "測試朋友",

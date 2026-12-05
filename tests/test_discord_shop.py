@@ -147,7 +147,7 @@ async def test_embed_orders_atomic_replay_caps_scope_and_reload(tmp_path, monkey
         assert denied[0][0].title == "暫時無法購買"
     bought = await collect(plugin, event("affection-1"), "好感")
     assert bought[0][0].title == "購買完成"
-    assert (await store.get_profile("123")).affection == round(before.affection + 0.1, 2)
+    assert (await store.get_profile("123")).affection == round(before.affection + 1, 2)
     assert (await store.get_profile("123")).coins == before.coins - 250
     denied = await collect(plugin, event("background-1"), "背景")
     assert denied[0][0].title == "暫時無法購買"
@@ -240,7 +240,7 @@ async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
 
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {"checkin_affection_source": "自己"}
-    plugin.checkin_store = SimpleNamespace(favour_bridge=None, find_profile=AsyncMock(return_value=SimpleNamespace(coins=100)))
+    plugin.checkin_store = SimpleNamespace(favour_bridge=None, find_profile=AsyncMock(return_value=SimpleNamespace(coins=100, affection=0)))
     e = event()
     e.stopped = False
     e.stop_event = lambda: setattr(e, "stopped", True)
@@ -275,7 +275,9 @@ async def test_shop_native_scheduler_sends_embed_before_stopping(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
+async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path, monkeypatch):
+    notify = AsyncMock(return_value=True)
+    monkeypatch.setattr('astrbot_plugin_friend_card.checkin.quota_notice.notify_quota_purchase', notify)
     from astrbot.api.event import MessageChain
     from astrbot.api.platform import PlatformMetadata
     from astrbot.core.pipeline.context_utils import call_handler
@@ -347,10 +349,11 @@ async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path):
     assert {r.followup.send.await_args.kwargs["embed"].title for r in receipts} == {"購買完成", "這筆訂單已完成"}
     assert all(r.followup.send.await_args.kwargs["ephemeral"] for r in receipts)
     assert (await store.get_profile("123")).coins == before.coins - 100
-    assert (await store.get_profile("123")).affection == round(before.affection + 0.1, 2)
+    assert (await store.get_profile("123")).affection == round(before.affection + 1, 2)
 
     bought = await click(pages[1].children[-1], 40)
-    assert bought.followup.send.await_args.kwargs["embed"].title == "購買完成"
+    bought.followup.send.assert_not_awaited()
+    notify.assert_awaited_once()
     assert store.quota_bonus("user:discord:123", "2026-11-26") == 1
     denied = await click(pages[1].children[-1], 41)
     assert "上限" in denied.followup.send.await_args.kwargs["embed"].description
@@ -377,7 +380,7 @@ async def test_slash_shop_private_after_public_defer_and_no_purchase_arguments()
     plugin = object.__new__(FriendCardPlugin)
     plugin.config = {"checkin_affection_price": 100, "checkin_affection_amount": 0.1, "checkin_affection_product_enabled": True}
     plugin.checkin_store = SimpleNamespace(favour_bridge=None,
-        find_profile=AsyncMock(return_value=SimpleNamespace(coins=138)), balance_operation=AsyncMock())
+        find_profile=AsyncMock(return_value=SimpleNamespace(coins=138, affection=0)), balance_operation=AsyncMock())
     e = event()
     e.chain_result = lambda chain: MessageEventResult(chain=chain)
     e.is_slash_command = lambda: True
@@ -442,7 +445,7 @@ async def test_achievement_and_farm_buttons_never_access_balances(page, action):
             assert d["name"] in text and f"[{d['description']}]" in text and d["rule"] in text
         assert "embed" not in raw.followup.send.await_args.kwargs
     else:
-        assert "尚未開放" in text
+        assert "新版農田入口" in text
 
 
 @pytest.mark.asyncio
@@ -491,6 +494,8 @@ async def test_card_button_cooldown_not_locked_when_disabled_or_failed():
 
 @pytest.mark.asyncio
 async def test_friend_shop_buttons_when_favour_ultra_unavailable(tmp_path, monkeypatch):
+    notify = AsyncMock(return_value=True)
+    monkeypatch.setattr('astrbot_plugin_friend_card.checkin.quota_notice.notify_quota_purchase', notify)
     from astrbot.api.event import MessageChain
     from astrbot.api.platform import PlatformMetadata
     from astrbot.core.platform.sources.discord.discord_platform_adapter import DiscordPlatformAdapter
@@ -568,7 +573,7 @@ async def test_friend_shop_buttons_when_favour_ultra_unavailable(tmp_path, monke
         assert raw.followup.send.await_args.kwargs["ephemeral"] is True
         # 2. Farm
         raw, _ = await press({"uid": "123", "page": 2, "action": "unavailable"}, 102)
-        assert "尚未開放" in raw.followup.send.await_args.args[0]
+        assert "新版農田入口" in raw.followup.send.await_args.args[0]
         # 3. Open shop (reads coins without touching Favour Ultra)
         raw, _ = await press({"uid": "123", "page": 0, "action": "open"}, 103)
         assert str(before_coins) in raw.followup.send.await_args.kwargs["embed"].description
@@ -579,7 +584,8 @@ async def test_friend_shop_buttons_when_favour_ultra_unavailable(tmp_path, monke
         page1_chain = await shop_page(plugin, event(), 1)
         quota_offer = page1_chain[2].buttons[0].action.data["offer"]
         raw, _ = await press({"uid": "123", "page": 1, "action": "buy", "offer": quota_offer}, 105)
-        assert raw.followup.send.await_args.kwargs["embed"].title == "購買完成"
+        raw.followup.send.assert_not_awaited()
+        notify.assert_awaited_once()
         assert store.quota_bonus("user:discord:123", "2026-11-26") == 1
         coins_after_quota = await store.find_coins("123")
         assert coins_after_quota == before_coins - 75

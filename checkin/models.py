@@ -52,6 +52,7 @@ class CheckinProfile:
     repeat_penalty_total: float
     created_at: str
     updated_at: str
+    daily_rice_production: int = 0
 
 
 @dataclass(frozen=True)

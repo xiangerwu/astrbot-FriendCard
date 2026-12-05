@@ -199,7 +199,7 @@ class CheckinApplicationMixin:
                     background_quality="",
                 )
 
-            profile = self._checkin_profile_from_record(record)
+            profile = self._checkin_profile_from_record(record, result.profile.daily_rice_production)
             preferred_tier = (
                 self._record_checkin_render_tier(record)
                 if result.duplicate
@@ -362,7 +362,7 @@ class CheckinApplicationMixin:
         )
         return greeting, source, ""
 
-    def _checkin_profile_from_record(self, record: CheckinRecord) -> CheckinProfile:
+    def _checkin_profile_from_record(self, record: CheckinRecord, daily_rice_production: int = 0) -> CheckinProfile:
         bridge = getattr(self.checkin_store, "favour_bridge", None)
         affection = (
             bridge.read(record.user_id)
@@ -372,6 +372,7 @@ class CheckinApplicationMixin:
         return CheckinProfile(
             user_id=record.user_id,
             coins=record.total_coins_after,
+            daily_rice_production=daily_rice_production,
             affection=affection,
             total_days=record.total_days_after,
             streak_days=record.streak_days_after,
@@ -443,7 +444,7 @@ class CheckinApplicationMixin:
         view_model.update(
             {
                 "render_tier": spec.name,
-                "resource_version": 31,
+                "resource_version": 32,
                 "friend_achievements": self._friend_card_achievements(profile.user_id),
                 "render_quality": CHECKIN_JPEG_QUALITY,
                 "background_quality": background.quality or spec.background_quality,

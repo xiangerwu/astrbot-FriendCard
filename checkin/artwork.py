@@ -46,10 +46,9 @@ class CheckinArtworkMixin:
         if store is None:
             return []
         members = store._achievement_data_sync(str(user_id))["members"]
-        states = members[0]["achievements"] if members else {}
-        return [{"id": d["id"], "name": d["name"],
-                 "image": achievement_image(d["id"]) if states.get(d["id"], {}).get("unlocked") else ""}
-                for d in FRIEND_ACHIEVEMENTS]
+        definitions = {d["id"]: d for d in FRIEND_ACHIEVEMENTS}
+        return [{"id": badge, "name": definitions[badge]["name"], "image": achievement_image(badge)}
+                for badge in members[0]["badge_order"]] if members else []
 
     async def _prepare_checkin_card_data(
         self,
@@ -120,28 +119,11 @@ class CheckinArtworkMixin:
             bot_name=bot_name,
             user_title=user_title,
         )
-        options = {
-            "full_page": True,
-            "type": "png",
-            "quality": None,
-            "omit_background": True,
-            "clip": {
-                "x": 0,
-                "y": 0,
-                "width": CHECKIN_CARD_WIDTH,
-                "height": CHECKIN_CARD_HEIGHT,
-            },
-            "viewport": {"width": CHECKIN_CARD_WIDTH, "height": CHECKIN_CARD_HEIGHT},
-            "animations": "disabled",
-        }
-        if spec.scale_level is not None:
-            options["device_scale_factor_level"] = spec.scale_level
-        return await self.html_render(
-            tw_output(get_checkin_card_template(getattr(record, "theme_id", "default"))),
-            tw_output(data),
-            return_url=False,
-            options=options,
-        )
+        return await self._draw_card(tw_output(data), spec.expected_size)
+
+    async def _draw_card(self, data, size):
+        from .local_card import render_card
+        return await asyncio.to_thread(render_card, data, size)
 
     def _configured_checkin_render_tier(self) -> str:
         return normalize_checkin_render_tier(
@@ -209,69 +191,71 @@ class CheckinArtworkMixin:
         preferred_tier: str,
         cache=None,
     ) -> tuple[Path, str]:
-        last_error: Exception | None = None
-        prepared_data = None
-        for spec in checkin_render_fallbacks(preferred_tier):
-            renderer_path = ""
-            keep_renderer_path = False
-            try:
-                async def render_card() -> str:
-                    nonlocal prepared_data, renderer_path
-                    if prepared_data is None:
-                        prepared_data = await self._prepare_checkin_card_data(
+        # Bound all quality tiers together so the saved result can fall back to text.
+        async with asyncio.timeout(60):
+            last_error: Exception | None = None
+            prepared_data = None
+            for spec in checkin_render_fallbacks(preferred_tier):
+                renderer_path = ""
+                keep_renderer_path = False
+                try:
+                    async def render_card() -> str:
+                        nonlocal prepared_data, renderer_path
+                        if prepared_data is None:
+                            prepared_data = await self._prepare_checkin_card_data(
+                                event,
+                                profile=profile,
+                                record=record,
+                                background=background,
+                                bot_name=bot_name,
+                            )
+                        renderer_path = await self._render_checkin_card(
                             event,
                             profile=profile,
                             record=record,
                             background=background,
                             bot_name=bot_name,
+                            render_tier=spec.name,
+                            prepared_data=prepared_data,
                         )
-                    renderer_path = await self._render_checkin_card(
+                        return renderer_path
+
+                    if cache is None:
+                        path = Path(await render_card())
+                        if not is_valid_card_png(path, spec.expected_size):
+                            raise ValueError(
+                                f"renderer output must be a valid {spec.expected_size[0]}x{spec.expected_size[1]} PNG"
+                            )
+                        if path.suffix.lower() != ".png":
+                            path = path.replace(path.with_suffix(".png"))
+                        keep_renderer_path = True
+                        return path, spec.name
+
+                    key = await asyncio.to_thread(
+                        self._checkin_card_cache_key,
                         event,
                         profile=profile,
                         record=record,
                         background=background,
                         bot_name=bot_name,
                         render_tier=spec.name,
-                        prepared_data=prepared_data,
                     )
-                    return renderer_path
-
-                if cache is None:
-                    path = Path(await render_card())
-                    if not is_valid_card_png(path, spec.expected_size):
-                        raise ValueError(
-                            f"renderer output must be a valid {spec.expected_size[0]}x{spec.expected_size[1]} PNG"
-                        )
-                    if path.suffix.lower() != ".png":
-                        path = path.replace(path.with_suffix(".png"))
-                    keep_renderer_path = True
-                    return path, spec.name
-
-                key = await asyncio.to_thread(
-                    self._checkin_card_cache_key,
-                    event,
-                    profile=profile,
-                    record=record,
-                    background=background,
-                    bot_name=bot_name,
-                    render_tier=spec.name,
-                )
-                path = await self._cache_store_for_tier(
-                    cache, record.date_key, key, render_card, spec
-                )
-                return Path(path), spec.name
-            except BackgroundEncodingError:
-                raise
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    f"{LOG_PREFIX} 签到卡渲染失败: tier={spec.name} "
-                    f"error_type={type(exc).__name__}"
-                )
-            finally:
-                if cache is not None or not keep_renderer_path:
-                    cleanup(renderer_path)
-        raise RuntimeError("all check-in card render tiers failed") from last_error
+                    path = await self._cache_store_for_tier(
+                        cache, record.date_key, key, render_card, spec
+                    )
+                    return Path(path), spec.name
+                except BackgroundEncodingError:
+                    raise
+                except Exception as exc:
+                    last_error = exc
+                    logger.warning(
+                        f"{LOG_PREFIX} 签到卡渲染失败: tier={spec.name} "
+                        f"error_type={type(exc).__name__}"
+                    )
+                finally:
+                    if cache is not None or not keep_renderer_path:
+                        cleanup(renderer_path)
+            raise RuntimeError("all check-in card render tiers failed") from last_error
 
     async def _prepare_checkin_background(
         self,

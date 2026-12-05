@@ -44,7 +44,5 @@ header{display:flex;align-items:center;gap:14px;height:48px}
 .achievement-slot polygon{fill:none;stroke:#285e7c;stroke-width:2;stroke-dasharray:7 4;stroke-linecap:round}
 .achievement-badge{position:absolute;display:block;left:50%;top:0;transform:translateX(-50%);width:126px;height:126px;max-width:none;object-fit:contain}
 .farm-preview{position:absolute;left:28px;top:248px;width:370px;height:232px;padding:14px 18px;border:2px solid #bad2e0;border-radius:16px;background:#ffffffb8}
-.farm-preview>span{font-size:18px;color:#64879d}
-.construction{display:block;width:230px;height:112px;margin:-2px auto 0}
-.farm-preview>strong{display:block;text-align:center;font-size:23px;line-height:25px}
+.farm-preview>strong{display:block;text-align:center;margin-top:50px;font-size:54px;line-height:1.2}
 .background-tier{position:absolute;right:30px;bottom:44px;font-size:27px;white-space:nowrap;color:#285e7c}

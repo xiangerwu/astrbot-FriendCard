@@ -29,14 +29,16 @@ async def test_fixed_banner_restores_old_checkin_without_online_fetch():
     assert not background.image_path
     selected = await plugin._prepare_checkin_background(SimpleNamespace(), _record())
     assert selected == background
-    await plugin._render_checkin_card(SimpleNamespace(), profile=_profile(), record=_record(), background=background, bot_name="小鯨魚")
-    args = plugin.html_render.await_args
-    assert args.kwargs["options"]["full_page"] is True
-    assert args.kwargs["options"]["viewport"] == {"width": 3080, "height": 945}
-    assert args.args[1]["artwork_url"] == ""
-    assert "data:image/png;base64," in args.args[0]
-    assert 'lang="zh-Hant"' in args.args[0]
-    assert "__CHECKIN_CARD_FONT_DATA__" not in args.args[0]
+    from PIL import Image
+    from pathlib import Path
+    for tier in CHECKIN_RENDER_TIERS.values():
+        path = await plugin._render_checkin_card(SimpleNamespace(), profile=_profile(), record=_record(), background=background, bot_name="小鯨魚", render_tier=tier.name)
+        with Image.open(path) as im:
+            assert im.size == tier.expected_size
+            assert im.getpixel((0,0))[3] == im.getpixel((im.width//2,im.height//2))[3] == 0
+            assert im.getpixel((im.width//4,im.height//2))[3] == 255
+        Path(path).unlink()
+    plugin.html_render.assert_not_awaited()
     assert (CHECKIN_CARD_WIDTH, CHECKIN_CARD_HEIGHT) == (3080, 945)
     assert [tier.expected_size for tier in CHECKIN_RENDER_TIERS.values()] == [(3080, 945), (4004, 1229), (5544, 1701)]
 
@@ -86,7 +88,27 @@ def test_duplex_back_is_present_without_activating_future_features(state):
     html = Template(get_checkin_card_template()).render(**data)
     assert html.count('class="achievement-slot"') == 5
     assert '背景階級｜基礎款' in html
-    assert '農地等級' in html and '施工中' in html
+    assert '每日白飯產量' in html and '<strong>0/日</strong>' in html
+    assert '施工中' not in html
     assert '金主' not in html and '一個月的招呼' not in html and '友善的人' not in html
     assert 'class="banner card-back"' in html
     assert 'width:3080px' in html and 'left:1580px' in html
+
+def test_daily_rice_production_changes_the_rendered_back_panel():
+    from pathlib import Path
+    from PIL import Image, ImageChops
+    from astrbot_plugin_friend_card.checkin.card import build_checkin_card_data
+    from astrbot_plugin_friend_card.checkin.local_card import render_card
+
+    panels = []
+    for amount in (0, 37):
+        data = build_checkin_card_data(profile=replace(_profile(), daily_rice_production=amount),
+                                       record=_record(), bot_name="小鯨魚")
+        assert data["daily_rice_production"] == amount
+        path = Path(render_card(data, (3080, 945)))
+        try:
+            with Image.open(path) as card:
+                panels.append(card.crop((1650, 600, 2290, 820)).convert("RGB"))
+        finally:
+            path.unlink()
+    assert ImageChops.difference(*panels).getbbox() is not None

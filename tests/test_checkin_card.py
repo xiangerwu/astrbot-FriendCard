@@ -375,7 +375,7 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
             "checkin_background_refresh_cost": 100,
             "checkin_card_quality_tier": "清晰",
         }
-        plugin.html_render = AsyncMock(return_value="card.jpg")
+        plugin._draw_card = AsyncMock(return_value="card.jpg")
 
         result = await plugin._render_checkin_card(
             SimpleNamespace(),
@@ -386,11 +386,7 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(result, "card.jpg")
-        options = plugin.html_render.await_args.kwargs["options"]
-        self.assertEqual(options["type"], "png")
-        self.assertIsNone(options["quality"])
-        self.assertTrue(options["omit_background"])
-        self.assertEqual(options["device_scale_factor_level"], "high")
+        self.assertEqual(plugin._draw_card.await_args.args[1], (4004, 1229))
 
     def test_render_tier_changes_the_daily_cache_key(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -444,7 +440,7 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             plugin.checkin_cache.cache_key.call_args.kwargs["view_model"]["resource_version"],
-            31,
+            32,
         )
 
 
@@ -453,7 +449,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
         plugin = object.__new__(FriendCardPlugin)
         plugin.config = {"checkin_avatar_enabled": True}
         plugin.downloader = SimpleNamespace(download=AsyncMock())
-        plugin.html_render = AsyncMock(return_value="unused.jpg")
+        plugin._draw_card = AsyncMock(return_value="unused.jpg")
         return plugin
 
     def event(self, platform="aiocqhttp"):
@@ -489,7 +485,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
             )
             await plugin._render_checkin_card(self.event(), **self.arguments())
             self.assertFalse(source.exists())
-        data = plugin.html_render.await_args.args[1]
+        data = plugin._draw_card.await_args.args[0]
         self.assertTrue(data["avatar_url"].startswith("data:image/png;base64,"))
         for theme_id in CHECKIN_THEMES:
             html = Template(checkin_card.get_checkin_card_template(theme_id)).render(
@@ -509,10 +505,10 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
             )
             await plugin._render_checkin_card(self.event(), **self.arguments())
             self.assertFalse(source.exists())
-        self.assertEqual(plugin.html_render.await_args.args[1]["avatar_url"], "")
+        self.assertEqual(plugin._draw_card.await_args.args[0]["avatar_url"], "")
         plugin.downloader.download.side_effect = TimeoutError()
         await plugin._render_checkin_card(self.event(), **self.arguments())
-        self.assertEqual(plugin.html_render.await_args.args[1]["avatar_url"], "")
+        self.assertEqual(plugin._draw_card.await_args.args[0]["avatar_url"], "")
 
     async def test_disabled_and_other_platform_do_not_download(self):
         plugin = self.plugin()
@@ -541,13 +537,13 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await plugin._render_checkin_card(self.event(), **self.arguments())
             self.assertFalse(source.exists())
-        plugin.html_render.assert_not_awaited()
+        plugin._draw_card.assert_not_awaited()
 
     async def test_fallback_prepares_resources_once(self):
         from astrbot_plugin_friend_card.checkin import artwork
 
         plugin = self.plugin()
-        plugin.html_render.side_effect = RuntimeError("T2I unavailable")
+        plugin._draw_card.side_effect = RuntimeError("T2I unavailable")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "avatar.png"
             Image.new("RGB", (64, 64)).save(source)
@@ -568,7 +564,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(build.call_count, 1)
         plugin.downloader.download.assert_awaited_once()
-        self.assertEqual(plugin.html_render.await_count, 3)
+        self.assertEqual(plugin._draw_card.await_count, 3)
 
     async def test_cache_hit_skips_resource_preparation(self):
         plugin = self.plugin()
@@ -582,7 +578,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result, Path("cached.jpg"))
         plugin.downloader.download.assert_not_awaited()
-        plugin.html_render.assert_not_awaited()
+        plugin._draw_card.assert_not_awaited()
 
 
 if __name__ == "__main__":

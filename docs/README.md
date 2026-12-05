@@ -14,6 +14,7 @@
 - [開發文件索引](dev/README.md)
 - [指令參考](user/commands.md)
 - [簽到與商店](user/checkin.md)
+- [白飯工廠手冊](user/rice-factory.md)
 
 ## 推薦閱讀順序
 

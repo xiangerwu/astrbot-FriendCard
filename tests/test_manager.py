@@ -21,12 +21,12 @@ async def test_local_shop_and_rice_adjustments_are_atomic_and_idempotent(tmp_pat
     await store.checkin(user_id="123", username="朋友", bot_name="鯨")
     await store.add_coins(user_id="123", amount=1000)
     before = await store.get_profile("123")
-    order = dict(user_id="123", request_id="purchase-001", kind="affection", price=100, amount=0.25)
+    order = dict(user_id="123", request_id="purchase-001", kind="affection", price=100)
     results = await asyncio.gather(store.balance_operation(**order), store.balance_operation(**order))
     assert sorted(r["duplicate"] for r in results) == [False, True]
     after = await store.get_profile("123")
     assert after.coins == before.coins - 100
-    assert after.affection == round(before.affection + 0.25, 2)
+    assert after.affection == round(before.affection + 1, 2)
     with pytest.raises(ValueError, match="白飯不足"):
         await store.balance_operation(user_id="123", request_id="rice-underflow", kind="rice", rice_delta=-10000)
     assert (await store.get_profile("123")).coins == after.coins
@@ -50,25 +50,30 @@ async def test_favour_purchase_rolls_back_on_cap_and_post_grant_failure(tmp_path
     bridge = favour_bridge.FavourBridge(SimpleNamespace(get_registered_star=lambda _: SimpleNamespace(star_cls=star, activated=True)))
     store = CheckinStore(tmp_path / "card", bridge)
     await store.get_profile("123")
-    await store.add_coins(user_id="123", amount=1000)
-    order = dict(user_id="123", request_id="cap-order-001", kind="affection", price=100, amount=0.25)
+    await store.add_coins(user_id="123", amount=4000)
+    order = dict(user_id="123", request_id="cap-order-001", kind="affection", price=100)
     with pytest.raises(ValueError, match="上限"):
         await store.balance_operation(**order)
     assert bridge.read("123") == 999.9
-    assert (await store.get_profile("123")).coins == 1000
+    assert (await store.get_profile("123")).coins == 4000
+    await db.update_favour("123", "大肥魚:123", favour=299.5)
+    with pytest.raises(ValueError, match="300"):
+        await store.balance_operation(**order)
+    assert bridge.read("123") == 299.5
+    await db.update_favour("123", "大肥魚:123", favour=299)
     grant = bridge.grant
     def fail_after_grant(*args):
         grant(*args)
         raise RuntimeError("injected write failure")
     monkeypatch.setattr(bridge, "grant", fail_after_grant)
     with pytest.raises(RuntimeError):
-        await store.balance_operation(**{**order, "amount": 0.05})
-    assert bridge.read("123") == 999.9
-    assert (await store.get_profile("123")).coins == 1000
+        await store.balance_operation(**order)
+    assert bridge.read("123") == 299
+    assert (await store.get_profile("123")).coins == 4000
     monkeypatch.setattr(bridge, "grant", grant)
-    result = await store.balance_operation(**{**order, "amount": 0.05})
-    assert result["coins"] == 900 and bridge.read("123") == 999.95
-    assert (await store.balance_operation(**{**order, "amount": 0.05}))["duplicate"]
+    result = await store.balance_operation(**order)
+    assert result["coins"] == 1000 and bridge.read("123") == 300
+    assert (await store.balance_operation(**order))["duplicate"]
 
 
 @pytest.mark.asyncio
@@ -159,3 +164,32 @@ def test_image_quota_links_only_active_generation_plugin():
     context.get_registered_star.assert_called_once_with(PLUGIN)
     context.get_registered_star.return_value.activated = False
     assert not quota_status(context, True)["connected"]
+
+@pytest.mark.asyncio
+async def test_affection_purchase_limits_and_prices(tmp_path):
+    store = CheckinStore(tmp_path)
+    await store.get_profile("u")
+    await store.add_coins(user_id="u", amount=100000)
+    store.now_iso = lambda: "2026-12-05T23:59:59+08:00"
+    async def buy(key, quote=None):
+        return await store.balance_operation(user_id="u", request_id="purchase-" + str(key),
+                                             kind="affection", price=200, quoted_price=quote)
+    for i in range(20):
+        await buy(i)
+    assert (await buy(19))["duplicate"]
+    with pytest.raises(ValueError, match="20"):
+        await buy(20)
+    store.now_iso = lambda: "2026-12-06T00:00:00+08:00"
+    for current, price in [(150, 200), (150.01, 1000), (199.99, 1000), (200, 1500),
+                           (249.99, 1500), (250, 3000), (299, 3000)]:
+        with sqlite3.connect(store._db_path) as conn:
+            conn.execute("UPDATE checkin_users SET affection=? WHERE user_id='u'", (current,))
+        before = await store.find_coins("u")
+        with pytest.raises(ValueError, match="售價"):
+            await buy(current, price + 1)
+        result = await buy(current, price)
+        assert result["coins"] == before - price
+        assert result["affection"] == round(current + 1, 2)
+    with pytest.raises(ValueError, match="300"):
+        await buy("overcap")
+    assert await store.find_coins("u") == result["coins"]

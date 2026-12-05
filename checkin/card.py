@@ -307,6 +307,7 @@ def build_checkin_card_data(
     data.update(
         {
             "checkin_state": checkin_state,
+            "daily_rice_production": profile.daily_rice_production,
             "checkin_stamp": {"signed": "已簽到", "duplicate": "今日已簽到", "unsigned": "", "failed": "簽到失敗"}[checkin_state],
             "width": int(width),
             "height": int(height),

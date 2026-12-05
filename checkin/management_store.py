@@ -1,10 +1,9 @@
 """Manager balances, auditable purchases and background product drafts."""
 import asyncio
-from contextlib import closing
 import json
-import math
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 
 def integer(value, label, low, high):
@@ -13,10 +12,14 @@ def integer(value, label, low, high):
     return value
 
 
-def affection_amount(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0.01 <= value <= 1000 or round(value, 2) != value:
-        raise ValueError("好感度增加量須為 0.01～1000，最多兩位小數")
-    return float(value)
+def affection_price(current, base_price):
+    if current >= 250:
+        return 3000
+    if current >= 200:
+        return 1500
+    if current > 150:
+        return 1000
+    return base_price
 
 
 class ManagementStoreMixin:
@@ -115,7 +118,7 @@ class ManagementStoreMixin:
         return {"members": members, "records": records, "operations": operations, "backgrounds": drafts, "today_count": today}
 
     async def balance_operation(self, *, user_id, request_id, kind, rice_delta=0, price=0, amount=0,
-                                quota_scope="", quota_date="", daily_max=0):
+                                quota_scope="", quota_date="", daily_max=0, quoted_price=None):
         if not isinstance(user_id, str) or not user_id.strip() or len(user_id) > 128:
             raise ValueError("使用者 ID 無效")
         if not isinstance(request_id, str) or not 8 <= len(request_id) <= 200:
@@ -126,7 +129,7 @@ class ManagementStoreMixin:
                 raise ValueError("請輸入非零的白飯調整量")
         elif kind == "affection":
             integer(price, "商品價格", 1, 1_000_000)
-            amount = affection_amount(amount)
+            amount = 1
             rice_delta = -price
         elif kind == "quota":
             integer(price, "每張價格", 0, 300)
@@ -140,9 +143,9 @@ class ManagementStoreMixin:
         else:
             raise ValueError("不支援的交易種類")
         async with self._lock:
-            return await asyncio.to_thread(self._balance_operation_sync, user_id, request_id, kind, rice_delta, amount, quota_scope, quota_date, daily_max)
+            return await asyncio.to_thread(self._balance_operation_sync, user_id, request_id, kind, rice_delta, amount, quota_scope, quota_date, daily_max, quoted_price)
 
-    def _balance_operation_sync(self, uid, request_id, kind, delta, amount, quota_scope="", quota_date="", daily_max=0):
+    def _balance_operation_sync(self, uid, request_id, kind, delta, amount, quota_scope="", quota_date="", daily_max=0, quoted_price=None):
         with closing(self._connect()) as conn:
             if kind == "affection" and self.favour_bridge:
                 self.favour_bridge.attach(conn)
@@ -156,15 +159,22 @@ class ManagementStoreMixin:
                 row = conn.execute("SELECT coins,affection FROM checkin_users WHERE user_id=?", (uid,)).fetchone()
                 if row is None:
                     raise ValueError("尚無成員資料，請先簽到")
-                coins = row["coins"] + delta
-                if not 0 <= coins <= 2_000_000_000:
-                    raise ValueError("白飯不足或餘額超出範圍")
                 if kind == "quota":
                     purchased = self._quota_total(conn, quota_scope, quota_date)
                     if daily_max and purchased + amount > daily_max:
                         raise ValueError(f"超過每日購買上限 {daily_max} 張，今天已購買 {purchased} 張")
+                now = self.now_iso()
                 favour = None
                 if kind == "affection":
+                    bought = conn.execute(
+                        """SELECT coalesce(sum(round(affection_delta * 100)), 0)
+                           FROM friend_card_operations
+                           WHERE user_id=? AND kind='affection' AND substr(created_at,1,10)=?""",
+                        (uid, now[:10]),
+                    ).fetchone()[0]
+                    # Older purchases can contain hundredths of a point.
+                    if bought + 100 > 2000:
+                        raise ValueError("每天最多購買 20 點好感度，本次未扣白飯")
                     if self.favour_bridge:
                         favour, granted = self.favour_bridge.grant(conn, uid, amount, self.now_iso())
                         if abs(granted - amount) > 0.000001:
@@ -172,11 +182,21 @@ class ManagementStoreMixin:
                     else:
                         favour = round(float(row["affection"]) + amount, 2)
                         conn.execute("UPDATE checkin_users SET affection=? WHERE user_id=?", (favour, uid))
+                    if favour > 300:
+                        raise ValueError("購買後好感度不得超過 300 點，本次未扣白飯")
+                    price = affection_price(round(favour - amount, 2), -delta)
+                    if quoted_price is not None and quoted_price != price:
+                        raise ValueError("好感度售價已更新，請確認新價格後再購買")
+                    delta = -price
+                    self._record_badge(conn, uid, "friendly", favour >= 150)
+                coins = row["coins"] + delta
+                if not 0 <= coins <= 2_000_000_000:
+                    raise ValueError("白飯不足或餘額超出範圍")
                 conn.execute("UPDATE checkin_users SET coins=?,updated_at=? WHERE user_id=?", (coins, self.now_iso(), uid))
                 result = {"user_id": uid, "coins": coins, "affection": favour, "affection_added": amount if kind == "affection" else 0}
                 if kind == "quota":
                     result.update(quota_scope=quota_scope, quota_date=quota_date, quota_added=amount)
-                conn.execute("INSERT INTO friend_card_operations VALUES (?,?,?,?,?,?,?)", (request_id, uid, kind, delta, result["affection_added"], json.dumps(result), self.now_iso()))
+                conn.execute("INSERT INTO friend_card_operations VALUES (?,?,?,?,?,?,?)", (request_id, uid, kind, delta, result["affection_added"], json.dumps(result), now))
                 conn.commit()
                 return {**result, "duplicate": False}
             except Exception:
@@ -203,6 +223,8 @@ class ManagementStoreMixin:
     def _export_manager_data_sync(self):
         with closing(self._connect()) as conn:
             return {"version": 3,
+                "factories": [dict(r) for r in conn.execute("SELECT * FROM friend_card_factories ORDER BY user_id")],
+                "badge_order": [dict(r) for r in conn.execute("SELECT * FROM friend_card_badge_order ORDER BY acquired_at,rowid")],
                 "achievement_progress": [dict(r) for r in conn.execute("SELECT * FROM friend_card_achievement_progress ORDER BY user_id")],
                 "patrons": [dict(r) for r in conn.execute("SELECT * FROM friend_card_patrons ORDER BY user_id")],
                 "ciallo": [dict(r) for r in conn.execute("SELECT * FROM friend_card_ciallo ORDER BY user_id,message_key")],

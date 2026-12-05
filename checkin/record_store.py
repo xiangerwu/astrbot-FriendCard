@@ -558,6 +558,8 @@ class RecordStoreMixin:
                     """,
                     (date_key, user_id),
                 ).fetchone()
+                self._activate_factory(conn, user_id, now)
+                self._checkin_badge_order(conn, updated_row, today, new_affection)
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -840,6 +842,7 @@ class RecordStoreMixin:
         return CheckinProfile(
             user_id=str(row["user_id"]),
             coins=int(row["coins"] or 0),
+            daily_rice_production=self._factory_card_rate(row["user_id"]),
             affection=self.favour_bridge.read(str(row["user_id"])) if self.favour_bridge else round(float(row["affection"] or 0), 2),
             total_days=int(row["total_days"] or 0),
             streak_days=int(row["streak_days"] or 0),
