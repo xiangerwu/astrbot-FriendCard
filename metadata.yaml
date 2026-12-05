@@ -2,7 +2,7 @@ name: astrbot_plugin_friend_card
 display_name: 朋友卡
 short_desc: 每日簽到、朋友卡與商店，可選獨立或 Favour Ultra 好感度
 desc: 提供每日簽到、朋友卡與商店；好感度可由本插件管理，或搭配 Favour Ultra 主資料。
-version: v0.8.5
+version: v0.8.6
 author: Sham1k0
 astrbot_version: ">=4.16"
 support_platforms:
