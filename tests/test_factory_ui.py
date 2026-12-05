@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from astrbot.core.platform.button_interaction import decode_button_callback
 from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+from astrbot_plugin_friend_card.checkin.factory_engine import STATIONS
 from astrbot_plugin_friend_card.checkin.factory_ui import factory_page
 from astrbot_plugin_friend_card.checkin.store import CheckinStore
 
@@ -17,8 +18,8 @@ async def test_factory_private_pages_and_purchase(tmp_path):
     state = await store.factory_status("123")
     for i in range(16):
         panel = factory_page("123", state, i)
-        assert 0 < len(panel[0].fields[0]["value"]) <= 300
-        assert [b.label for b in panel[1].buttons] == ["總覽", "產線", "米種", "每日", "領取"]
+        assert not panel[0].fields
+        assert [b.label for b in panel[-1].buttons] == ["手冊", "回總覽" if 2 <= i <= 10 else "回上層"]
 
     async def press(data, private=True, sender="123", click_id=789):
         raw = SimpleNamespace(id=click_id, followup=SimpleNamespace(send=AsyncMock()),
@@ -33,6 +34,26 @@ async def test_factory_private_pages_and_purchase(tmp_path):
     raw = await press({"uid": "123", "action": "factory", "page": 2})
     native = raw.edit_original_response.await_args.kwargs["view"]
     _, buy = decode_button_callback(next(b.custom_id for b in native.children if "購入" in b.label))
+    async def follow(view, label):
+        _, data = decode_button_callback(next(b.custom_id for b in view.children if b.label == label))
+        return (await press(data)).edit_original_response.await_args.kwargs
+    manual = await follow(native, "手冊")
+    assert "農田" in manual["embed"].title
+    next_page = await follow(manual["view"], "下一頁 ▶")
+    restored = await follow(next_page["view"], "回上層")
+    assert restored["embed"].title == "🍚 農田"
+    for index, name in enumerate(STATIONS):
+        station = await follow(native, name)
+        assert station["embed"].title.endswith(name)
+        assert station["embed"].description.splitlines()[2].index("▲") == index * 5 + 1
+    last = await follow(native, "◀ 上一站")
+    assert last["embed"].title.endswith(STATIONS[-1])
+    first = await follow(last["view"], "下一站 ▶")
+    assert first["embed"].title.endswith(STATIONS[0])
+    overview = await follow(restored["view"], "回總覽")
+    assert (await follow(overview["view"], "設施"))["embed"].title.endswith(STATIONS[0])
+    home = await follow(overview["view"], "回上層")
+    assert "朋友卡" in home["embed"].title
     assert buy["price"] == 5
     assert (await press(buy, private=False)).followup.send.await_args.kwargs["ephemeral"]
     assert (await press(buy, sender="456")).followup.send.await_args.kwargs["ephemeral"]

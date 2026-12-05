@@ -4,7 +4,7 @@ from pathlib import Path
 
 from astrbot.api.message_components import ActionRow, Button
 
-from .discord_shop import discord_view, send_private_page, shop_embed
+from .discord_shop import discord_view, friend_card_menu, send_private_page, shop_embed
 from .factory_engine import (
     ACRES,
     RECIPE_LEVELS,
@@ -15,6 +15,7 @@ from .factory_engine import (
 )
 
 TABS = {"總覽": 0, "產線": 2, "米種": 11, "每日": 13, "領取": 14}
+STATION_STRIP = ("農田", "列車", "穀倉", "貨車", "米廠", "肥魚", "冷凍", "輸送", "加工")
 UNITS = ("袋／日", "袋／日", "公斤／日", "公斤／日", "份／日", "份／日", "份", "份／日", "碗／日")
 
 
@@ -39,7 +40,7 @@ def _button(uid, page, label, operation=None, **args):
 
 
 def factory_page(uid, state, page, receipt=""):
-    title, instructions = _manual_pages()[page]
+    title = _manual_pages()[page][0]
     tab = title.split()[0]
     buttons = []
     status = f"錢包 **{state['coins']}** 碗　·　日產 **{state['daily_production']}** 碗"
@@ -48,6 +49,8 @@ def factory_page(uid, state, page, receipt=""):
         status += f"\n已建 {owned}/9 站　·　待領 {state['pending']} 碗"
     elif tab == "產線":
         index = page - TABS[tab]
+        marker = " " * (5 * index + 1) + "▲"
+        status = f"```\n{' '.join(STATION_STRIP)}\n{marker}\n```\n{status}"
         level = state["levels"][index]
         rate = station_rates(state)[index]
         status += f"\n{STATIONS[index]}　等級 {level}/6　·　{rate} {UNITS[index]}"
@@ -99,22 +102,40 @@ def factory_page(uid, state, page, receipt=""):
             if gross > 1:
                 one_fee = claim_fee(claimed + 1) - claim_fee(claimed)
                 buttons.append(_button(uid, page, f"領 1 碗 · 費 {one_fee}", "claim", value=1, fee=one_fee))
-    embed = shop_embed("🍚 " + title, status,
-                       [{"name": "玩家手冊", "value": instructions, "inline": False}])
-    embed.footer = "白飯工廠 · 僅本人可見"
+    embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else tab), status)
     if receipt:
         embed.fields.append({"name": "本次操作", "value": receipt, "inline": False})
-    rows = [ActionRow(buttons=[_button(uid, start, name) for name, start in TABS.items()])]
-    nav = []
-    if page > TABS[tab]:
-        nav.append(_button(uid, page - 1, "◀"))
-    if page + 1 < len(_manual_pages()) and page + 1 not in TABS.values():
-        nav.append(_button(uid, page + 1, "▶"))
-    if nav:
-        rows.append(ActionRow(buttons=nav))
-    if buttons:
+    rows = []
+    if page == 0:
+        rows.append(ActionRow(buttons=[_button(uid, start, "設施" if name == "產線" else name) for name, start in TABS.items() if start]))
+    elif tab == "產線":
+        station_buttons = [_button(uid, TABS[tab] + i, name) for i, name in enumerate(STATIONS)]
+        rows.extend([ActionRow(buttons=station_buttons[:5]), ActionRow(buttons=station_buttons[5:])])
+        previous = TABS[tab] + (index - 1) % len(STATIONS)
+        following = TABS[tab] + (index + 1) % len(STATIONS)
+        rows.append(ActionRow(buttons=[_button(uid, previous, "◀ 上一站"),
+                                      *buttons, _button(uid, following, "下一站 ▶")]))
+    if buttons and tab != "產線":
         rows.append(ActionRow(buttons=buttons))
+    back = _button(uid, 0, "回總覽" if tab == "產線" else "回上層") if page else _button(uid, 0, "回上層", home=True)
+    rows.append(ActionRow(buttons=[_button(uid, page, "手冊", origin=page), back]))
+    embed.footer = "白飯工廠 · 僅本人可見"
     return [embed, *rows]
+
+
+def manual_page(uid, page, origin):
+    pages = _manual_pages()
+    title, body = pages[page]
+    embed = shop_embed("📖 " + title, body)
+    embed.footer = f"白飯工廠手冊 · {page + 1}/{len(pages)}"
+    tabs = [_button(uid, start, name, origin=origin) for name, start in TABS.items()]
+    nav = []
+    if page:
+        nav.append(_button(uid, page - 1, "◀ 上一頁", origin=origin))
+    if page + 1 < len(pages):
+        nav.append(_button(uid, page + 1, "下一頁 ▶", origin=origin))
+    nav.append(_button(uid, origin, "回上層"))
+    return [embed, ActionRow(buttons=tabs), ActionRow(buttons=nav)]
 
 
 async def handle_factory(plugin, event, interaction, data):
@@ -153,9 +174,16 @@ async def handle_factory(plugin, event, interaction, data):
             state = await store.factory_action(uid, f"factory:{interaction.id}", operation,
                                                data.get("value"), **kwargs)
             receipt = state["message"]
+            chain = factory_page(uid, state, page, receipt)
+        elif data.get("home"):
+            chain = friend_card_menu(uid)
+        elif "origin" in data:
+            origin = data["origin"]
+            if type(origin) is not int or not 0 <= origin < len(_manual_pages()):
+                raise ValueError("請重新開啟工廠手冊")
+            chain = manual_page(uid, page, origin)
         else:
-            state = await store.factory_status(uid)
-        chain = factory_page(uid, state, page, receipt)
+            chain = factory_page(uid, await store.factory_status(uid), page)
     except ValueError as exc:
         await interaction.followup.send(str(exc), ephemeral=True)
         return

@@ -278,14 +278,10 @@ async def _send_public_privacy_hint(event, raw_message) -> None:
     await event.send(event.plain_result(tw_output(PUBLIC_FALLBACK_HINT)))
 
 
-async def open_friend_card(plugin, event):
-    if event.get_platform_name() != "discord":
-        await event.send(event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。")))
-        return
-    uid = str(event.get_sender_id())
+def friend_card_menu(uid):
     embed = shop_embed("🐳 小鯨魚朋友卡", "簽到領取今日獎勵、查看成就或展示自己的雙面朋友卡，也能在農田經營白飯工廠。")
     embed.footer = "小鯨魚朋友卡"
-    menu = [embed, ActionRow(buttons=[
+    return [embed, ActionRow(buttons=[
         Button(id="friend_card.shop", label=label,
             style=Button.Style.PRIMARY if index == 0 else Button.Style.DEFAULT,
             action=Button.CallbackAction(data={"uid": uid, "page": page, "action": action}))
@@ -294,6 +290,14 @@ async def open_friend_card(plugin, event):
             ("成就", "achievements", 1), ("農田", "factory", 0),
             ("展示", "display", 0)))
     ])]
+
+
+async def open_friend_card(plugin, event):
+    if event.get_platform_name() != "discord":
+        await event.send(event.plain_result(tw_output("朋友卡商店目前在 Discord 開放。")))
+        return
+    uid = str(event.get_sender_id())
+    menu = friend_card_menu(uid)
     if event.is_slash_command():
         interaction = event.message_obj.raw_message
         if _consume_ephemeral_deferred(interaction):

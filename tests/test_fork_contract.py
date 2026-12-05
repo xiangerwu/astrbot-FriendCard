@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_fork_has_independent_identity_and_no_removed_runtime_modules():
     main = importlib.import_module("astrbot_plugin_friend_card.main")
     assert main.PLUGIN_NAME == "astrbot_plugin_friend_card"
-    assert main.PLUGIN_VERSION == "v0.8.0"
+    assert main.PLUGIN_VERSION == "v0.8.1"
     assert "discord" in (ROOT / "metadata.yaml").read_text(encoding="utf-8")
     for directory in ("pixiv", "tools", "plugin_api"):
         assert not (ROOT / directory).exists()
