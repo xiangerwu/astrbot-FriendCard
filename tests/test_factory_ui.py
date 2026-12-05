@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot.core.platform.button_interaction import decode_button_callback
-from astrbot_plugin_friend_card.checkin.discord_shop import handle_shop_button
+from astrbot_plugin_friend_card.checkin.discord_shop import discord_view, handle_shop_button
 from astrbot_plugin_friend_card.checkin.factory_engine import STATIONS
-from astrbot_plugin_friend_card.checkin.factory_ui import factory_page
+from astrbot_plugin_friend_card.checkin.factory_ui import factory_page, manual_page
 from astrbot_plugin_friend_card.checkin.store import CheckinStore
 
 
@@ -18,6 +18,10 @@ async def test_factory_private_pages_and_purchase(tmp_path):
     state = await store.factory_status("123")
     for i in range(16):
         panel = factory_page("123", state, i)
+        for chain in (panel, manual_page("123", i, 2)):
+            view = await discord_view(chain[1:])
+            ids = [button.custom_id for button in view.children]
+            assert len(ids) == len(set(ids)), f"Duplicate Discord button ID on page {i}"
         assert not panel[0].fields
         assert [b.label for b in panel[-1].buttons] == ["手冊", "回總覽" if 2 <= i <= 10 else "回上層"]
 

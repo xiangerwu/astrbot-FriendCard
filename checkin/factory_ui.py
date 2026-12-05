@@ -30,7 +30,8 @@ def _manual_pages():
 
 
 def _button(uid, page, label, operation=None, **args):
-    data = {"uid": uid, "action": "factory", "page": page}
+    # AstrBot derives custom_id from the payload. Shortcuts can share a destination.
+    data = {"uid": uid, "action": "factory", "page": page, "control": label}
     if operation:
         data["op"] = operation
     data.update(args)
