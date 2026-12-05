@@ -5,7 +5,7 @@ import pytest
 from astrbot.core.platform.button_interaction import decode_button_callback
 from astrbot_plugin_friend_card.checkin.discord_shop import discord_view, handle_shop_button
 from astrbot_plugin_friend_card.checkin.factory_engine import STATIONS
-from astrbot_plugin_friend_card.checkin.factory_ui import factory_page, manual_page
+from astrbot_plugin_friend_card.checkin.factory_ui import STATION_ICONS, STATION_STRIP, factory_page, manual_page
 from astrbot_plugin_friend_card.checkin.store import CheckinStore
 
 
@@ -47,9 +47,13 @@ async def test_factory_private_pages_and_purchase(tmp_path):
     restored = await follow(next_page["view"], "回上層")
     assert restored["embed"].title == "🍚 農田"
     for index, name in enumerate(STATIONS):
-        station = await follow(native, name)
+        label = f"{STATION_ICONS[index]} {STATION_STRIP[index]}"
+        station = await follow(native, label)
         assert station["embed"].title.endswith(name)
-        assert station["embed"].description.splitlines()[2].index("▲") == index * 5 + 1
+        assert station["embed"].description.count("LV 0") == 9
+        assert station["embed"].description.count("▲") == 1
+        selected = next(b for b in station["view"].children if b.label == label)
+        assert selected.style.name in ("primary", "blurple")
     last = await follow(native, "◀ 上一站")
     assert last["embed"].title.endswith(STATIONS[-1])
     first = await follow(last["view"], "下一站 ▶")

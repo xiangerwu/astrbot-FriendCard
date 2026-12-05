@@ -2,7 +2,7 @@
 
 ![小鯨魚朋友卡](assets/intro.png)
 
-**v0.8.2** · AstrBot 簽到、雙面朋友卡、成就與白飯商店 · Discord／aiocqhttp
+**v0.8.3** · AstrBot 簽到、雙面朋友卡、成就與白飯商店 · Discord／aiocqhttp
 
 每日簽到領取白飯與好感度，收集成就徽章。好感度可獨立儲存，或以 **Favour Ultra** 為唯一主資料。
 

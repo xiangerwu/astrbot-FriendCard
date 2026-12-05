@@ -16,6 +16,7 @@ from .factory_engine import (
 
 TABS = {"總覽": 0, "產線": 2, "米種": 11, "每日": 13, "領取": 14}
 STATION_STRIP = ("農田", "列車", "穀倉", "貨車", "米廠", "肥魚", "冷凍", "輸送", "加工")
+STATION_ICONS = ("🌾", "🚂", "🏚️", "🚚", "🏭", "🐟", "❄️", "⚙️", "🍚")
 UNITS = ("袋／日", "袋／日", "公斤／日", "公斤／日", "份／日", "份／日", "份", "份／日", "碗／日")
 
 
@@ -29,29 +30,39 @@ def _manual_pages():
     return pages
 
 
-def _button(uid, page, label, operation=None, **args):
+def _button(uid, page, label, operation=None, *, selected=False, **args):
     # AstrBot derives custom_id from the payload. Shortcuts can share a destination.
     data = {"uid": uid, "action": "factory", "page": page, "control": label}
     if operation:
         data["op"] = operation
     data.update(args)
+    style = Button.Style.PRIMARY if selected else Button.Style.DEFAULT
     return Button(id="friend_card.shop", label=label,
-                  style=Button.Style.SUCCESS if operation else Button.Style.DEFAULT,
+                  style=Button.Style.SUCCESS if operation else style,
                   action=Button.CallbackAction(data=data))
+
+
+def production_map(levels, selected=None):
+    lines = []
+    for group, indices in enumerate(((0, 1, 2), (5, 4, 3), (6, 7, 8))):
+        arrow = " ← " if group == 1 else " → "
+        lines.append(arrow.join(STATION_ICONS[i] + STATION_STRIP[i] for i in indices))
+        lines.append("   ".join(f"{'▲' if i == selected else ' '}LV {levels[i]} " for i in indices))
+        if group < 2:
+            lines.append(" " * (20 if group == 0 else 2) + "↓")
+    return "```\n" + "\n".join(lines) + "\n```"
 
 
 def factory_page(uid, state, page, receipt=""):
     title = _manual_pages()[page][0]
     tab = title.split()[0]
     buttons = []
-    status = f"錢包 **{state['coins']}** 碗　·　日產 **{state['daily_production']}** 碗"
+    status = f"🍚 錢包 **{state['coins']}** 碗　·　預估日產 **{state['daily_production']}** 碗"
     if page == 0:
         owned = sum(level > 0 for level in state["levels"])
         status += f"\n已建 {owned}/9 站　·　待領 {state['pending']} 碗"
     elif tab == "產線":
         index = page - TABS[tab]
-        marker = " " * (5 * index + 1) + "▲"
-        status = f"```\n{' '.join(STATION_STRIP)}\n{marker}\n```\n{status}"
         level = state["levels"][index]
         rate = station_rates(state)[index]
         status += f"\n{STATIONS[index]}　等級 {level}/6　·　{rate} {UNITS[index]}"
@@ -103,14 +114,26 @@ def factory_page(uid, state, page, receipt=""):
             if gross > 1:
                 one_fee = claim_fee(claimed + 1) - claim_fee(claimed)
                 buttons.append(_button(uid, page, f"領 1 碗 · 費 {one_fee}", "claim", value=1, fee=one_fee))
-    embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else tab), status)
+    if page == 0 or tab == "產線":
+        status = production_map(state["levels"], index if tab == "產線" else None) + "\n" + status
+        if page == 0:
+            if not owned:
+                status += "\n🌱 從「設施」買第一甲田 · 5 碗"
+            elif state["maintenance_cost"] and not state["maintained"]:
+                status += "\n🔧 設備等待維護"
+            elif state["last"] >= state["active_until"]:
+                status += "\n🌾 農田休耕中，簽到後恢復生產"
+            elif state["stock"]["field"] and station_rates(state)[0] > station_rates(state)[1]:
+                status += f"\n🚂 田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
+    embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else ("白飯工廠" if page == 0 else tab)), status)
     if receipt:
         embed.fields.append({"name": "本次操作", "value": receipt, "inline": False})
     rows = []
     if page == 0:
         rows.append(ActionRow(buttons=[_button(uid, start, "設施" if name == "產線" else name) for name, start in TABS.items() if start]))
     elif tab == "產線":
-        station_buttons = [_button(uid, TABS[tab] + i, name) for i, name in enumerate(STATIONS)]
+        station_buttons = [_button(uid, TABS[tab] + i, f"{STATION_ICONS[i]} {name}", selected=i == index)
+                           for i, name in enumerate(STATION_STRIP)]
         rows.extend([ActionRow(buttons=station_buttons[:5]), ActionRow(buttons=station_buttons[5:])])
         previous = TABS[tab] + (index - 1) % len(STATIONS)
         following = TABS[tab] + (index + 1) % len(STATIONS)
