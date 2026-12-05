@@ -44,12 +44,14 @@ def _button(uid, page, label, operation=None, *, selected=False, **args):
 
 def production_map(levels, selected=None):
     lines = []
-    for group, indices in enumerate(((0, 1, 2), (5, 4, 3), (6, 7, 8))):
-        arrow = "  ←  " if group == 1 else "  →  "
-        lines.append(arrow.join(STATION_ICONS[i] + STATION_STRIP[i] for i in indices))
-        lines.append("     ".join(f"{'▲' if i == selected else ' '}LV {levels[i]} " for i in indices))
-        if group < 2:
-            lines.extend(["", " " * (24 if group == 0 else 2) + "↓", ""])
+    for group, indices in enumerate(((0, 1, 2, 3, 4), (8, 7, 6, 5))):
+        # Each station spans six display columns, with three more for its arrow.
+        indent = " " * 9 if group else ""
+        arrow = " ← " if group else " → "
+        lines.append(indent + arrow.join(STATION_ICONS[i] + STATION_STRIP[i] for i in indices))
+        lines.append(indent + "    ".join(f"{'▲' if i == selected else ' '}LV {levels[i]}" for i in indices))
+        if group == 0:
+            lines.append(" " * 38 + "↓")
     return "```\n" + "\n".join(lines) + "\n```"
 
 
@@ -72,18 +74,29 @@ def factory_page(uid, state, page, receipt=""):
         index = page - TABS[tab]
         level = state["levels"][index]
         rate = station_rates(state)[index]
-        status += f"\n{STATIONS[index]}　等級 {level}/6　·　{rate} {UNITS[index]}"
+        status = production_map(state["levels"], index)
+        fields = [
+            {"name": "設施等級", "value": f"LV {level} / 6", "inline": True},
+            {"name": "容量" if index == 6 else "產能", "value": f"{rate} {UNITS[index]}", "inline": True},
+            {"name": "錢包", "value": f"{state['coins']} 碗", "inline": True},
+        ]
         stock = state["stock"]
         if index in (0, 1):
-            status += f"\n田地 {ACRES[state['levels'][0]]} 甲　·　田邊 {stock['field']} 袋"
+            inventory = f"田地 {ACRES[state['levels'][0]]} 甲　·　田邊 {stock['field']} 袋"
         elif index in (2, 3):
-            status += f"\n穀倉濕穀 {stock['wet']} 公斤　·　乾穀 {stock['dry']} 公斤"
+            inventory = f"濕穀 {stock['wet']} 公斤　·　乾穀 {stock['dry']} 公斤"
         elif index in (4, 5):
-            status += f"\n米廠乾穀 {stock['grain']} 公斤　·　成米 {sum(stock['milled'])} 份"
+            inventory = f"乾穀 {stock['grain']} 公斤　·　成米 {sum(stock['milled'])} 份"
         elif index in (6, 7):
-            status += f"\n冷凍艙 {sum(stock['frozen'])}/{station_rates(state)[6]} 份"
+            inventory = f"冷凍艙 {sum(stock['frozen'])}/{station_rates(state)[6]} 份"
         else:
-            status += f"\n待下鍋 {sum(stock['kitchen'])} 份　·　待領 {state['pending']} 碗"
+            inventory = f"待下鍋 {sum(stock['kitchen'])} 份　·　待領 {state['pending']} 碗"
+        fields.extend([
+            {"name": "站內庫存", "value": inventory, "inline": True},
+            {"name": "全廠預估日產", "value": f"{state['daily_production']} 碗／日", "inline": True},
+        ])
+        if index == 4:
+            buttons.append(_button(uid, TABS["米種"], "米種"))
         cost = state["upgrade_prices"][index]
         if cost is not None:
             word = "購入" if level == 0 else "升級"
@@ -100,7 +113,6 @@ def factory_page(uid, state, page, receipt=""):
         cost = state["maintenance_cost"]
         if cost and not state["maintained"]:
             status += "\n設備等待維護"
-            buttons.append(_button(uid, page, f"維護 24 小時 · {cost} 碗", "maintain", price=cost))
         elif cost and state.get("maintained_until"):
             status += f"\n維護有效至 <t:{state['maintained_until']}:f>"
         else:
@@ -108,8 +120,7 @@ def factory_page(uid, state, page, receipt=""):
         if state["preserved"]:
             status += "\n待領白飯今晚已保鮮"
         elif state["levels"][8]:
-            cost = state["preservation_cost"]
-            buttons.append(_button(uid, page, f"今晚保鮮 · {cost} 碗", "preserve", price=cost))
+            status += "\n今晚尚未保鮮"
     elif tab == "領取":
         claimed = state["claimed"]
         gross = min(100 - claimed, state["pending"])
@@ -121,26 +132,31 @@ def factory_page(uid, state, page, receipt=""):
             if gross > 1:
                 one_fee = claim_fee(claimed + 1) - claim_fee(claimed)
                 buttons.append(_button(uid, page, f"領 1 碗 · 費 {one_fee}", "claim", value=1, fee=one_fee))
-    if page == 0 or tab == "產線":
-        status = production_map(state["levels"], index if tab == "產線" else None) + "\n" + status
-        if page == 0:
-            hint = ""
-            if not owned:
-                hint = "🌱 從「設施」買第一甲田 · 5 碗"
-            elif state["maintenance_cost"] and not state["maintained"]:
-                hint = "🔧 設備等待維護 · 點「每日」繳費後恢復運轉"
-            elif state["last"] >= state["active_until"]:
-                hint = "🌾 農田休耕中，簽到後恢復生產"
-            elif state["stock"]["field"] and station_rates(state)[0] > station_rates(state)[1]:
-                hint = f"🚂 田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
-            if hint:
-                fields.append({"name": "運轉狀態", "value": hint, "inline": False})
+    if page == 0:
+        status = production_map(state["levels"]) + "\n" + status
+        cost = state["maintenance_cost"]
+        if cost and not state["maintained"]:
+            buttons.append(_button(uid, page, f"維護 24 小時 · {cost} 碗", "maintain", price=cost))
+        if state["levels"][8] and not state["preserved"]:
+            cost = state["preservation_cost"]
+            buttons.append(_button(uid, page, f"今晚保鮮 · {cost} 碗", "preserve", price=cost))
+        hint = ""
+        if not owned:
+            hint = "🌱 從「設施」買第一甲田 · 5 碗"
+        elif state["maintenance_cost"] and not state["maintained"]:
+            hint = "🔧 設備等待維護 · 點下方維護按鈕恢復運轉"
+        elif state["last"] >= state["active_until"]:
+            hint = "🌾 農田休耕中，簽到後恢復生產"
+        elif state["stock"]["field"] and station_rates(state)[0] > station_rates(state)[1]:
+            hint = f"🚂 田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
+        if hint:
+            fields.append({"name": "運轉狀態", "value": hint, "inline": False})
     embed = shop_embed("🍚 " + (STATIONS[page - 2] if tab == "產線" else ("白飯工廠" if page == 0 else tab)), status, fields)
     if receipt:
         embed.fields.append({"name": "本次操作", "value": receipt, "inline": False})
     rows = []
     if page == 0:
-        rows.append(ActionRow(buttons=[_button(uid, start, "設施" if name == "產線" else name) for name, start in TABS.items() if start]))
+        rows.append(ActionRow(buttons=[_button(uid, start, "設施" if name == "產線" else name) for name, start in TABS.items() if start and name != "米種"]))
     elif tab == "產線":
         station_buttons = [_button(uid, TABS[tab] + i, f"{STATION_ICONS[i]} {name}", selected=i == index)
                            for i, name in enumerate(STATION_STRIP)]
@@ -152,6 +168,8 @@ def factory_page(uid, state, page, receipt=""):
     if buttons and tab != "產線":
         rows.append(ActionRow(buttons=buttons))
     back = _button(uid, 0, "回總覽" if tab == "產線" else "回上層") if page else _button(uid, 0, "回上層", home=True)
+    if tab == "米種":
+        back = _button(uid, TABS["產線"] + 4, "回米廠")
     rows.append(ActionRow(buttons=[_button(uid, page, "手冊", origin=page), back]))
     embed.footer = "白飯工廠 · 僅本人可見"
     return [embed, *rows]

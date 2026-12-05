@@ -26,9 +26,13 @@ async def test_factory_private_pages_and_purchase(tmp_path):
             fields = panel[0].to_discord_embed().fields
             assert [f.name for f in fields] == ["錢包", "預估日產", "待領白飯", "運轉狀態"]
             assert [f.inline for f in fields] == [True, True, True, False]
+        elif 2 <= i <= 10:
+            assert "站內庫存" in [f.name for f in panel[0].to_discord_embed().fields]
+            diagram = panel[0].to_discord_embed().description.split("\n")
+            assert diagram[1].count("→") == 4 and diagram[4].count("←") == 3
         else:
             assert not panel[0].fields
-        assert [b.label for b in panel[-1].buttons] == ["手冊", "回總覽" if 2 <= i <= 10 else "回上層"]
+        assert [b.label for b in panel[-1].buttons] == ["手冊", "回總覽" if 2 <= i <= 10 else "回米廠" if i in (11, 12) else "回上層"]
 
     async def press(data, private=True, sender="123", click_id=789):
         raw = SimpleNamespace(id=click_id, followup=SimpleNamespace(send=AsyncMock()),
@@ -65,6 +69,16 @@ async def test_factory_private_pages_and_purchase(tmp_path):
     assert first["embed"].title.endswith(STATIONS[0])
     overview = await follow(restored["view"], "回總覽")
     assert (await follow(overview["view"], "設施"))["embed"].title.endswith(STATIONS[0])
+    assert "米種" not in [b.label for b in overview["view"].children]
+    mill = await follow(native, "🏭 米廠")
+    recipes = await follow(mill["view"], "米種")
+    assert (await follow(recipes["view"], "回米廠"))["embed"].title == mill["embed"].title
+    operating = dict(state, levels=[2] * 9, maintained=False, preserved=False, maintenance_cost=1)
+    for page, expected in ((0, {"maintain", "preserve"}), (13, set())):
+        view = await discord_view(factory_page("123", operating, page)[1:])
+        actions = [decode_button_callback(b.custom_id)[1] for b in view.children]
+        assert {a["op"] for a in actions if "op" in a} == expected
+        assert all(a["page"] == 0 and isinstance(a["price"], int) for a in actions if "op" in a)
     home = await follow(overview["view"], "回上層")
     assert "朋友卡" in home["embed"].title
     assert buy["price"] == 5
