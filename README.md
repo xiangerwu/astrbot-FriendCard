@@ -1,14 +1,18 @@
 # 小鯨魚朋友卡
 
+[繁體中文](README.md) · [English](README.en.md)
+
 ![小鯨魚朋友卡](assets/intro.png)
 
-**v0.8.7** · AstrBot 簽到、雙面朋友卡、成就與白飯商店 · Discord／aiocqhttp
+**v0.8.8** · AstrBot 簽到、雙面朋友卡、成就與白飯商店 · Discord／aiocqhttp
 
 每日簽到領取白飯與好感度，收集成就徽章。好感度可獨立儲存，或以 **Favour Ultra** 為唯一主資料。
 
 ## 開始使用
 
-安裝本倉庫後，前往 **插件 → 朋友卡 → 朋友卡管理**，設定簽到獎勵、好感度來源與商店商品，也能管理白飯、查詢紀錄及調整成就進度。
+需要 AstrBot 4.16 以上。從 WebUI 的插件頁上傳朋友卡 ZIP，或以倉庫網址 `https://github.com/xiangerwu/astrbot-FriendCard` 安裝（需有倉庫讀取權限）。
+
+安裝後，前往 **插件 → 朋友卡 → 朋友卡管理**，設定簽到獎勵、好感度來源與商店商品，也能管理白飯、查詢紀錄及調整成就進度。
 
 | 指令 | 功能 |
 | --- | --- |
@@ -30,7 +34,7 @@
 
 最低值等於最高值即固定發放；含加成的獎勵受上限限制，卡片顯示實際入帳值。重複簽到不重抽、不重複發獎；Favour 失敗時不回退本機資料，切換好感度來源也不自動同步餘額。
 
-朋友卡正反面合成一張普通圖片，**不加 Discord Embed 外框**。正面顯示頭像、簽到、白飯與好感度；背面顯示已取得徽章，未取得保留虛線框，農地與背景階級仍為預留展示。
+朋友卡正反面合成一張普通圖片，**不加 Discord Embed 外框**。正面顯示頭像、簽到、白飯與好感度；背面顯示已取得徽章，未取得保留虛線框，並顯示工廠每日白飯產量。
 
 - 兩面各 **1500×945**，中間 **80 px** 透明間距；圓角外透明。
 - 畫質：省流量 **3080×945**、清晰 **4004×1229**、極致 **5544×1701**。
@@ -61,9 +65,15 @@
 
 生圖額度需搭配 `astrbot_plugin_image_generation` v1.8.5 與個人額度補丁（`get_usage_scope`／`usage_scope`），並保持朋友卡載入，詳見[設定與連動](docs/project/configuration.md)。
 
+## 白飯工廠
+
+![小鯨魚、簽到章、成就徽章與白飯](assets/friend-card-release.png)
+
+在 Discord 開啟 `/朋友卡` →「農田」。從總覽點站名可購置或升級設備，在米廠切換米種。維護、今晚保鮮和領飯都在總覽操作。工廠每日最多領取 100 碗，與簽到分開計額度。見[白飯工廠手冊](docs/user/rice-factory.md)。
+
 ## 文件與遷移
 
-[指令參考](docs/user/commands.md) · [使用說明](docs/user/checkin.md) · [設定說明](docs/project/configuration.md) · [開發與驗證](docs/dev/README.md) · [更新紀錄](CHANGELOG.md)
+[指令參考](docs/user/commands.md) · [使用說明](docs/user/checkin.md) · [設定說明](docs/project/configuration.md) · [開發與驗證](docs/dev/README.md) · [更新紀錄](CHANGELOG.md) · [打包與發布](docs/publishing.md)
 
 從舊 get_px 遷移前請先停用其簽到功能；首次遷移保留原資料庫與備份。成就管理資料升級亦先備份，Favour 主資料仍由 Favour 管理。
 

@@ -1,10 +1,14 @@
 name: astrbot_plugin_friend_card
 display_name: 朋友卡
-short_desc: 每日簽到、朋友卡與商店，可選獨立或 Favour Ultra 好感度
-desc: 提供每日簽到、朋友卡與商店；好感度可由本插件管理，或搭配 Favour Ultra 主資料。
-version: v0.8.7
+short_desc: 每日簽到、成就朋友卡、白飯商店與工廠
+desc: 每日簽到可獲得白飯並收集成就徽章。在 Discord 私人面板經營白飯工廠與購物；好感度可由本插件管理，或搭配 Favour Ultra 主資料。
+version: v0.8.8
 author: Sham1k0
 astrbot_version: ">=4.16"
+tags:
+  - 簽到
+  - 成就
+  - 白飯工廠
 support_platforms:
   - aiocqhttp
   - discord
