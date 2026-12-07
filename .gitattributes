@@ -1,4 +1,11 @@
 # Keep source artwork in Git; releases use the full-resolution WebP assets.
 /assets/card-backgrounds/*.png export-ignore
-# Runtime renderers use the bundled WOFF2 font.
+# Runtime renderers use NotoSansTC-banner.woff2; retain unused source fonts in Git.
 /templates/checkin_themes/default/fonts/NotoSansTC-banner.ttf export-ignore
+/templates/checkin_themes/default/fonts/LXGWWenKaiLite-GB2312.woff2 export-ignore
+# Original PNGs remain editable in Git; runtime and docs use WebP counterparts.
+/assets/intro.png export-ignore
+/assets/friend-card-release.png export-ignore
+/assets/achievements/*.png export-ignore
+/templates/checkin_themes/*/preview.png export-ignore
+/templates/checkin_themes/default/ocean-banner.png export-ignore

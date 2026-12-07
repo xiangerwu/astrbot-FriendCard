@@ -54,7 +54,7 @@ def get_checkin_card_template(theme_id: str = DEFAULT_CHECKIN_THEME_ID) -> str:
     css = (template_dir / "banner.css").read_text(encoding="utf-8")
     font_data = base64.b64encode((template_dir / "fonts" / "NotoSansTC-banner.woff2").read_bytes()).decode("ascii")
     css = css.replace(_FONT_DATA_MARKER, font_data)
-    background = base64.b64encode((template_dir / "ocean-banner.png").read_bytes()).decode("ascii")
+    background = base64.b64encode((template_dir / "ocean-banner.webp").read_bytes()).decode("ascii")
     return html.replace(_CSS_MARKER, css).replace("__CHECKIN_BANNER_BACKGROUND__", background)
 
 

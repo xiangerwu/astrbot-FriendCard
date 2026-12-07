@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head><meta charset="utf-8"><style>/*__CHECKIN_CARD_CSS__*/</style></head>
 <body><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><filter id="stamp-ink" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="2" seed="17" result="grain"/><feColorMatrix in="grain" type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 4 0 0 0 -1.0" result="ink-mask"/><feDisplacementMap in="SourceGraphic" in2="grain" scale="0.8" xChannelSelector="R" yChannelSelector="G" result="rough-ink"/><feComposite in="rough-ink" in2="ink-mask" operator="in"/></filter></defs></svg><main class="banner" aria-label="簽到朋友卡">
-<img class="ocean" src="{{ artwork_url or 'data:image/png;base64,__CHECKIN_BANNER_BACKGROUND__' }}" alt="">
+<img class="ocean" src="{{ artwork_url or 'data:image/webp;base64,__CHECKIN_BANNER_BACKGROUND__' }}" alt="">
 <div class="veil"></div>
 <div class="card-brand"><strong>小鯨魚朋友卡</strong><span>FRIEND CARD</span></div>
 <span class="date">{{ date_label }}</span>
@@ -16,7 +16,7 @@
 <section class="result {{ checkin_state }}">{% if checkin_stamp %}<strong>{{ checkin_stamp }}</strong>{% endif %}{% if checkin_state in ['signed', 'duplicate'] %}<span>今日好感 +{{ affection_reward_label }}</span>{% elif checkin_state == 'failed' %}<span>請稍後再試</span>{% endif %}</section>
 </main>
 <aside class="banner card-back" aria-label="朋友卡背面">
-<img class="ocean" src="{{ artwork_url or 'data:image/png;base64,__CHECKIN_BANNER_BACKGROUND__' }}" alt="">
+<img class="ocean" src="{{ artwork_url or 'data:image/webp;base64,__CHECKIN_BANNER_BACKGROUND__' }}" alt="">
 <div class="back-veil"></div>
 <section class="achievements" aria-label="五個預留成就欄位">
 <h2>成就</h2><div class="achievement-slots">

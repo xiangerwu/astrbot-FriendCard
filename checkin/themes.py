@@ -32,7 +32,7 @@ class CheckinTheme:
         return plugin_root / "templates" / "checkin_themes" / self.theme_id
 
     def preview_path(self, plugin_root: Path) -> Path:
-        return self.template_dir(plugin_root) / "preview.png"
+        return self.template_dir(plugin_root) / "preview.webp"
 
 
 CHECKIN_THEMES: dict[str, CheckinTheme] = {

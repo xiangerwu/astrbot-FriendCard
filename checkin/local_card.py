@@ -50,7 +50,7 @@ def render_card(data, size):
     side = round(width * 1500 / 3080)
     dims = (side,height)
     canvas = Image.new("RGBA",size)
-    bg = decode(data["artwork_url"]) if data.get("artwork_url") else Image.open(ASSETS/"ocean-banner.png").convert("RGBA")
+    bg = decode(data["artwork_url"]) if data.get("artwork_url") else Image.open(ASSETS/"ocean-banner.webp").convert("RGBA")
     ocean = ImageOps.fit(bg,dims,centering=(1,.5))
     mask = Image.new("L",dims)
     bounds = (0,0,side-1,height-1)

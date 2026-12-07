@@ -15,7 +15,7 @@ def test_badge_sources_have_identical_complete_silhouettes():
     root = Path(__file__).resolve().parents[1]
     alpha = None
     for definition in FRIEND_ACHIEVEMENTS:
-        with Image.open(root / "assets/achievements" / (definition["id"] + ".png")) as image:
+        with Image.open(root / "assets/achievements" / (definition["id"] + ".webp")) as image:
             assert image.size == (512, 512)
             channel = image.getchannel("A")
             assert channel.getbbox() == (42, 10, 470, 502)

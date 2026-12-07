@@ -2,7 +2,7 @@
 
 [繁體中文](README.md) · [English](README.en.md)
 
-![小鯨魚朋友卡](assets/intro.png)
+![小鯨魚朋友卡](assets/intro.webp)
 
 在 AstrBot 輸入 `/簽到`，領取今天的白飯、好感度和一張雙面朋友卡。卡片正面記下簽到成果，翻到背面可以看見取得的成就徽章，以及工廠每天能生產幾碗白飯。
 
@@ -44,7 +44,7 @@ https://github.com/xiangerwu/astrbot-FriendCard
 
 ## 經營白飯工廠
 
-![小鯨魚、簽到章、成就徽章與白飯](assets/friend-card-release.png)
+![小鯨魚、簽到章、成就徽章與白飯](assets/friend-card-release.webp)
 
 在 Discord 私人選單點「農田」，再點站名購置或升級設施。每站首次購入花 5 碗，九站建齊共 45 碗。從總覽可看各站等級，進米廠能選擇要碾的米種。
 

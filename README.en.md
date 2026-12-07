@@ -2,7 +2,7 @@
 
 [繁體中文](README.md) · [English](README.en.md)
 
-![Little Whale Friend Card](assets/intro.png)
+![Little Whale Friend Card](assets/intro.webp)
 
 Type `/簽到` in AstrBot to collect rice, earn affection and receive your daily friend card. The front shows your check-in rewards. The back shows your achievement badges and your rice factory’s daily output.
 
@@ -37,7 +37,7 @@ Servers with the image-generation quota integration can also sell a same-day ima
 
 ## Run a rice factory
 
-![Daily check-in, achievements and rice](assets/friend-card-release.png)
+![Daily check-in, achievements and rice](assets/friend-card-release.webp)
 
 Select **農田** in the Discord menu, then select a station to buy or upgrade it. Each station costs 5 bowls to build. A complete nine-station production line costs 45 bowls. Choose a rice variety at the mill and use the dashboard to claim rice, pay for maintenance or preserve tonight’s stock.
 

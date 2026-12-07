@@ -376,7 +376,7 @@ async def test_theme_preview_is_available_without_purchase_or_database_write() -
         assert len(result) == 2
         assert result[0].text.startswith("主題預覽：01 · 淺藍")
         preview_path = Path(result[1].path)
-        assert preview_path.name == "preview.png"
+        assert preview_path.name == "preview.webp"
         assert preview_path.parent.name == "blue"
         assert before == after
 
