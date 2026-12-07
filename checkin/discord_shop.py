@@ -323,10 +323,23 @@ async def discord_view(rows):
 
 
 async def send_private_page(interaction, chain):
-    kwargs = {"embed": chain[0].to_discord_embed(), "ephemeral": True}
-    if len(chain) > 1:
-        kwargs["view"] = await discord_view(chain[1:])
-    await interaction.followup.send(**kwargs)
+    await interaction.followup.send(**await shop_message_kwargs(chain), ephemeral=True)
+
+
+async def shop_message_kwargs(chain):
+    from astrbot.api.event import MessageChain
+    from astrbot.core.platform.sources.discord.discord_platform_event import DiscordPlatformEvent
+    _, files, view, embeds, _ = await DiscordPlatformEvent._parse_to_discord(None, MessageChain(chain))
+    # AstrBot's portable Button has no disabled field; apply it to native Discord buttons.
+    buttons = [button for row in chain if isinstance(row, ActionRow) for button in row.buttons]
+    if view:
+        for source, target in zip(buttons, view.children):
+            if isinstance(source.action, Button.CallbackAction) and isinstance(source.action.data, dict):
+                target.disabled = bool(source.action.data.get("disabled", False))
+    kwargs = {"embed": embeds[0], "view": view}
+    if files:
+        kwargs["files"] = files
+    return kwargs
 
 
 async def handle_shop(plugin, event, product, quantity, *, public_quota=False, quoted_price=None):
@@ -386,6 +399,9 @@ async def handle_shop(plugin, event, product, quantity, *, public_quota=False, q
 
 
 async def shop_page(plugin, event, page):
+    if page == 2:
+        from .background_ui import background_page
+        return await background_page(plugin, event)
     uid = str(event.get_sender_id())
     find_coins = getattr(plugin.checkin_store, "find_coins", None)
     if callable(find_coins):
@@ -500,7 +516,7 @@ async def handle_shop_button(plugin, event):
     if action == "unavailable" and type(page) is int and page == 2:
         await interaction.followup.send("請重新使用 /朋友卡，從新版農田入口開啟工廠。", ephemeral=True)
         return
-    if type(page) is not int or page not in (0, 1, 2) or action not in ("open", "page", "buy"):
+    if type(page) is not int or page not in (0, 1, 2) or action not in ("open", "page", "buy", "background"):
         await interaction.followup.send("商店按鈕資料無效，請重新開啟 /朋友卡。", ephemeral=True)
         return
     if action == "open":
@@ -510,6 +526,16 @@ async def handle_shop_button(plugin, event):
     if not interaction.message.flags.ephemeral:
         # Old public storefronts must never refresh balances or accept purchases.
         await interaction.followup.send("這是舊版公開商店，請重新使用 /朋友卡 開啟私人頁面。", ephemeral=True)
+        return
+    if action == "background":
+        if page != 2:
+            await interaction.followup.send("卡面按鈕資料無效。", ephemeral=True)
+            return
+        from .background_ui import handle_background_button
+        await handle_background_button(plugin, event, data)
+        return
+    if action == "buy" and page == 2:
+        await interaction.followup.send("請使用新版卡面購買按鈕。", ephemeral=True)
         return
     current = await shop_page(plugin, event, page)
     if action == "buy":
@@ -522,5 +548,4 @@ async def handle_shop_button(plugin, event):
                 await interaction.followup.send(embed=result.chain[0].to_discord_embed(), ephemeral=True)
             current = await shop_page(plugin, event, page)
     # Discord has already deferred the component interaction; edit its source message.
-    await interaction.edit_original_response(embed=current[0].to_discord_embed(),
-        view=await discord_view(current[1:]))
+    await interaction.edit_original_response(**await shop_message_kwargs(current), attachments=[])

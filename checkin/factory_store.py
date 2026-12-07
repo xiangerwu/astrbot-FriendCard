@@ -34,6 +34,29 @@ def _view(state, coins):
 
 
 class FactoryStoreMixin:
+    async def factory_manager_data(self):
+        async with self._lock:
+            return await asyncio.to_thread(self._factory_manager_data_sync)
+
+    def _factory_manager_data_sync(self):
+        now = _epoch(self.now_iso())
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT u.user_id,u.coins,f.state, "
+                                "(SELECT username FROM checkin_records r WHERE r.user_id=u.user_id "
+                                "ORDER BY date_key DESC LIMIT 1) AS username FROM checkin_users u "
+                                "LEFT JOIN friend_card_factories f ON f.user_id=u.user_id ORDER BY u.user_id").fetchall()
+        members = []
+        for row in rows:
+            state = json.loads(row["state"]) if row["state"] else engine.new_state(now)
+            # Viewing the manager projects current production without writing member state.
+            engine.advance(state, now, self.timezone)
+            gross = min(state["pending"], 100 - state["claimed"])
+            fee = engine.claim_fee(state["claimed"] + gross) - engine.claim_fee(state["claimed"])
+            members.append({"user_id": row["user_id"], "username": row["username"] or row["user_id"],
+                            **_view(state, row["coins"]), "rates": engine.station_rates(state),
+                            "claimable": gross, "claim_fee": fee})
+        return members
+
     def _init_factory_schema(self):
         with closing(self._connect()) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS friend_card_factories "

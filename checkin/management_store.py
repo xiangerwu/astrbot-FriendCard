@@ -223,6 +223,8 @@ class ManagementStoreMixin:
     def _export_manager_data_sync(self):
         with closing(self._connect()) as conn:
             return {"version": 3,
+                "owned_backgrounds": [dict(r) for r in conn.execute("SELECT * FROM friend_card_owned_backgrounds ORDER BY user_id,background_id")],
+                "background_selection": [dict(r) for r in conn.execute("SELECT * FROM friend_card_background_selection ORDER BY user_id")],
                 "factories": [dict(r) for r in conn.execute("SELECT * FROM friend_card_factories ORDER BY user_id")],
                 "badge_order": [dict(r) for r in conn.execute("SELECT * FROM friend_card_badge_order ORDER BY acquired_at,rowid")],
                 "achievement_progress": [dict(r) for r in conn.execute("SELECT * FROM friend_card_achievement_progress ORDER BY user_id")],

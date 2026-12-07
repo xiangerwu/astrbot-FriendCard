@@ -1,7 +1,9 @@
 const bridge = window.AstrBotPluginPage;
 const $ = id => document.getElementById(id);
 let data = null, settings = null, selectedMember = null, pendingRice = null, achievementMembers = [], achievementDefinitions = [];
+let farm = null, pendingFarm = null;
 const number = n => Number(n).toLocaleString("zh-TW");
+const factoryOperations = {factory_buy: "農田購置", factory_upgrade: "設施升級", factory_recipe: "切換米種", factory_claim: "領取白飯", factory_maintain: "設備維護", factory_preserve: "白飯保鮮"};
 
 function notice(message, error = false) {
   $("notice").textContent = message;
@@ -56,7 +58,7 @@ function renderData() {
   const quota = data.image_quota;
   $("quotaStatus").textContent = !quota?.enabled ? "生圖額度連動尚未啟用。" : !quota.connected ? "通用生圖插件未連線或版本不相容。" : quota.daily_limit_enabled ? `已連接通用生圖 · 每日基本額度 ${quota.daily_limit} 張；購買額度限當日，依 ${quota.timezone} 午夜換日。` : "已連接通用生圖 · 每日額度限制未啟用。";
   renderMembers(); renderRecords();
-  rows("operationsBody", sorted(data.operations, "operationSort"), 5, (tr, r) => { cell(tr, r.created_at.replace("T", " ")); cell(tr, r.user_id); cell(tr, r.kind === "rice" ? "白飯調整" : r.kind === "quota" ? "購買生圖額度" : "購買好感度"); cell(tr, `${r.rice_delta > 0 ? "+" : ""}${r.rice_delta}`); cell(tr, `+${Number(r.affection_delta).toFixed(2)}`); });
+  rows("operationsBody", sorted(data.operations, "operationSort"), 5, (tr, r) => { cell(tr, r.created_at.replace("T", " ")); cell(tr, r.user_id); cell(tr, factoryOperations[r.kind] || (r.kind === "rice" ? "白飯調整" : r.kind === "quota" ? "購買生圖額度" : r.kind === "background" ? "卡面購買／套用" : "購買好感度")); cell(tr, `${r.rice_delta > 0 ? "+" : ""}${r.rice_delta}`); cell(tr, `+${Number(r.affection_delta).toFixed(2)}`); });
   $("drafts").replaceChildren();
   for (const draft of data.backgrounds) {
     const form = document.createElement("form"); form.className = "draft";
@@ -160,9 +162,87 @@ $("achievementForm").addEventListener("submit", event => {
   });
 });
 async function loadData() { data = check(await bridge.apiGet("manager")); renderData(); }
+async function loadCatalog() {
+  const result = check(await bridge.apiGet("background/catalog"));
+  $("backgroundCatalog").replaceChildren();
+  for (const item of result.backgrounds) {
+    const card = document.createElement("article"); card.className = "background-product";
+    const image = document.createElement("img"); image.src = item.image; image.alt = `${item.name}卡面預覽`; image.width = 720; image.height = 240;
+    const title = document.createElement("h3"); title.textContent = item.name;
+    const price = document.createElement("strong"); price.textContent = item.price ? `${number(item.price)} 白飯` : "免費";
+    const status = document.createElement("span"); status.className = "pill"; status.textContent = item.available ? "開放中" : "未開放";
+    const rule = document.createElement("p"); rule.textContent = item.restriction;
+    const term = document.createElement("p"); term.className = "muted"; term.textContent = item.expires ? `免費使用至 ${item.expires} 23:59:59（${result.timezone}），到期收回並回復原卡面。` : item.price ? "購買後永久持有，可自由切換；好感度下降不收回，外觀不影響獎勵。" : "預設卡面，可免費切換。";
+    card.append(image, title, price, status, rule, term); $("backgroundCatalog").append(card);
+  }
+}
+async function loadFarm() {
+  const result = check(await bridge.apiGet("farm"));
+  const selected = $("farmMember").value;
+  farm = result; $("farmMember").replaceChildren();
+  for (const member of farm.members) {
+    const option = document.createElement("option"); option.value = member.user_id; option.textContent = `${member.username} · ${member.user_id}`; $("farmMember").append(option);
+  }
+  if (farm.members.some(m => m.user_id === selected)) $("farmMember").value = selected;
+  renderFarm();
+}
+function farmButton(container, member, label, body, confirmation, reason = "") {
+  const button = document.createElement("button"); button.type = "button"; button.textContent = label;
+  button.disabled = Boolean(reason) || !farm.enabled; button.title = reason || (!farm.enabled ? "朋友卡目前暫停營業" : "");
+  button.addEventListener("click", () => {
+    pendingFarm = {...body, user_id: member.user_id, request_id: crypto.randomUUID()};
+    $("farmIdentity").textContent = `${member.username} · ${member.user_id} · 錢包 ${number(member.coins)} 白飯`;
+    $("farmConfirmation").textContent = confirmation;
+    $("farmError").textContent = ""; $("farmDialog").showModal();
+  });
+  container.append(button);
+  if (reason) { const hint = document.createElement("small"); hint.textContent = reason; container.append(hint); }
+}
+function renderFarm() {
+  const member = farm?.members.find(m => m.user_id === $("farmMember").value);
+  $("farmStats").replaceChildren(); $("farmActions").replaceChildren();
+  if (!member) { $("farmStatus").textContent = "尚無成員資料，請先簽到。"; rows("farmStations", [], 5, () => {}); return; }
+  const time = value => value ? new Date(value * 1000).toLocaleString("zh-TW", {timeZone: farm.timezone, hour12: false}) : "尚未啟用";
+  $("farmStatus").textContent = !farm.enabled ? "朋友卡目前暫停營業，僅可查看。" : !member.levels[0] ? "尚未購買農田，可從下方農田站開始。" : `農田${member.active_until > member.last ? "生產中" : "待簽到啟動"} · 簽到效期至 ${time(member.active_until)} · 設備維護${member.maintenance_cost === 0 ? "免費" : member.maintained ? `至 ${time(member.maintained_until)}` : "待繳費"}（${farm.timezone}）`;
+  for (const [label, value] of [["錢包白飯", member.coins], ["全廠日產（碗／日）", member.daily_production], ["待領白飯", member.pending], ["今日已領（含手續費）", `${member.claimed} / 100`]]) {
+    const card = document.createElement("article"), name = document.createElement("span"), total = document.createElement("strong"); name.textContent = label; total.textContent = value; card.append(name, total); $("farmStats").append(card);
+  }
+  const actionBox = $("farmActions"), gross = member.claimable, fee = member.claim_fee;
+  farmButton(actionBox, member, `領取 ${gross} 白飯`, {action: "claim", value: gross, expected_fee: fee}, `從待領白飯取出 ${gross} 碗，手續費 ${fee} 碗，實際入帳 ${gross - fee} 碗。`, gross ? "" : "目前沒有可領白飯或已達今日上限");
+  for (const [action, label, price, blocked] of [
+    ["maintain", "維護設備 24 小時", member.maintenance_cost, !member.levels[0] || member.maintained || !member.maintenance_cost],
+    ["preserve", "今晚保鮮", member.preservation_cost, !member.levels[8] || member.preserved]]) {
+    farmButton(actionBox, member, `${label} · ${price} 白飯`, {action, expected_price: price}, `${label}：確認後從此成員錢包扣除 ${price} 白飯。`, blocked ? "目前無須或尚無設備可操作" : member.coins < price ? "白飯不足" : "");
+  }
+  const stock = member.stock, sum = values => values.reduce((a, b) => a + b, 0);
+  const inventory = [`${stock.field} 袋`, `${stock.field} 袋待運`, `濕穀 ${stock.wet}／乾穀 ${stock.dry} 公斤`, `${stock.dry} 公斤待運`, `乾穀 ${stock.grain} 公斤／成米 ${sum(stock.milled)} 份`, `${sum(stock.milled)} 份待運`, `${sum(stock.frozen)} 份`, `${sum(stock.frozen)} 份待送`, `待煮 ${sum(stock.kitchen)} 份／待領 ${member.pending} 碗`];
+  rows("farmStations", farm.stations.map((s, index) => ({...s, index})), 5, (tr, station) => {
+    const i = station.index, level = member.levels[i], price = member.upgrade_prices[i];
+    cell(tr, station.name); cell(tr, level ? `LV ${level} / 6` : "未建"); cell(tr, `${member.rates[i]} ${station.unit}`); cell(tr, inventory[i]);
+    const actions = cell(tr, ""); actions.className = "farm-controls";
+    if (price === null) cellText(actions, "已滿級");
+    else farmButton(actions, member, `${level ? "升級" : "購入"} · ${number(price)} 白飯`, {action: level ? "upgrade" : "buy", value: i, expected_level: level, expected_price: price}, `${station.name}：LV ${level} → LV ${level + 1}，確認後從此成員錢包扣除 ${number(price)} 白飯。`, i && !member.levels[0] ? "須先購入農田" : member.coins < price ? "白飯不足" : "");
+    if (i === 4) {
+      cellText(actions, `目前米種：${farm.recipes[member.recipe].name}`);
+      farm.recipes.forEach((recipe, value) => farmButton(actions, member, `改碾${recipe.name}`, {action: "recipe", value}, `將米廠改碾${recipe.name}，不扣白飯，既有成米保留。`, member.recipe === value ? "目前使用中" : level < recipe.level ? `需米廠 LV ${recipe.level}` : ""));
+    }
+  });
+}
+function cellText(container, text) { const hint = document.createElement("small"); hint.textContent = text; container.append(hint); }
+$("farmMember").addEventListener("change", renderFarm);
+$("cancelFarm").addEventListener("click", () => $("farmDialog").close());
+$("farmForm").addEventListener("submit", async event => {
+  event.preventDefault(); const button = event.submitter; button.disabled = true;
+  try {
+    const result = check(await bridge.apiPost("farm/action", pendingFarm));
+    $("farmDialog").close(); notice(`${result.message}；錢包餘額 ${number(result.coins)} 白飯。`);
+    await Promise.all([loadFarm(), loadData()]);
+  } catch (error) { $("farmError").textContent = error.message; }
+  finally { button.disabled = false; }
+});
 async function loadSettings() { settings = check(await bridge.apiGet("settings")); renderFields("generalFields", ["general"]); renderFields("basicFields", ["checkin_basic"]); renderFields("shopFields", ["checkin_shop", "checkin_omnidraw"]); }
 async function refresh() {
-  const results = await Promise.allSettled([loadData(), loadSettings(), loadAchievements()]);
+  const results = await Promise.allSettled([loadData(), loadSettings(), loadAchievements(), loadCatalog(), loadFarm()]);
   const errors = results.filter(r => r.status === "rejected").map(r => r.reason.message);
   if (errors.length) notice(errors.join("；"), true);
 }

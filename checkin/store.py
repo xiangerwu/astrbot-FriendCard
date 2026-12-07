@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .backup_store import BackupStoreMixin
+from .background_store import BackgroundStoreMixin
 from .factory_store import FactoryStoreMixin
 from .feature_store import FeatureStoreMixin
 from zoneinfo import ZoneInfo
@@ -16,6 +17,7 @@ from .rules import daily_reward, validate_reward_ranges
 
 
 class CheckinStore(
+    BackgroundStoreMixin,
     FactoryStoreMixin,
     RecordStoreMixin,
     FeatureStoreMixin,
@@ -41,6 +43,7 @@ class CheckinStore(
         self._init_achievement_progress_schema()
         self._init_badge_order()
         self._init_factory_schema()
+        self._init_background_schema()
         if favour_bridge:
             favour_bridge.prepare(self._db_path)
 

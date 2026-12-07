@@ -86,9 +86,9 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
     await store.checkin(user_id="123", username="<script>朋友</script>", bot_name="鯨")
     context = SimpleNamespace(registered_web_apis=[], _star_manager=SimpleNamespace(reload=AsyncMock(return_value=(True, None))), get_registered_star=lambda _: SimpleNamespace(name=PLUGIN))
     context.register_web_api = lambda *args: context.registered_web_apis.append(args)
-    plugin = SimpleNamespace(checkin_store=store, config=config, context=context, data_dir=tmp_path,
-        _cfg_get=lambda k, d=None: next((v[k] for v in config.values() if k in v), d),
-        _cfg_str=lambda k, d="": d, _build_checkin_shop=lambda: "簽到商店")
+    from astrbot_plugin_friend_card.main import FriendCardPlugin
+    plugin = object.__new__(FriendCardPlugin)
+    plugin.checkin_store, plugin.config, plugin.context, plugin.data_dir = store, config, context, tmp_path
     api = ManagerApi(plugin)
     api.register()
     app = Quart(__name__)
@@ -96,6 +96,29 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
         app.add_url_rule(route, str(index), handler, methods=methods)
     client = app.test_client()
     prefix = f"/{PLUGIN}"
+    before = await store.export_manager_data()
+    catalog = await (await client.get(prefix + "/background/catalog")).get_json()
+    assert len(catalog["backgrounds"]) == 7
+    gold = next(b for b in catalog["backgrounds"] if b["id"] == "gold")
+    assert gold["price"] == 500 and "30" in gold["restriction"]
+    import base64
+    with Image.open(BytesIO(base64.b64decode(gold["image"].split(",", 1)[1]))) as image:
+        assert image.size == (720, 240)
+    farm = await (await client.get(prefix + "/farm")).get_json()
+    assert len(farm["stations"]) == 9 and farm["members"][0]["levels"] == [0] * 9
+    assert await store.export_manager_data() == before  # Viewing never purchases or creates land.
+    coins = await store.find_coins("123")
+    order = {"user_id": "123", "request_id": "manager-farm-first", "action": "buy", "value": 0,
+             "expected_level": 0, "expected_price": 5}
+    assert (await client.post(prefix + "/farm/action", json=order | {"expected_price": 4})).status_code == 400
+    assert await store.find_coins("123") == coins
+    for _ in range(2):
+        assert (await client.post(prefix + "/farm/action", json=order)).status_code == 200
+    assert await store.find_coins("123") == coins - 5
+    farm = await (await client.get(prefix + "/farm")).get_json()
+    assert farm["members"][0]["levels"][0] == 1
+    for change in ({"expected_level": True}, {"user_id": None}, {"action": "reset"}, {"expected_price": None}):
+        assert (await client.post(prefix + "/farm/action", json=order | change)).status_code == 400
     response = await client.post(prefix + "/achievements/patron", json={"user_id": "123", "enabled": True})
     assert response.status_code == 200
     response = await client.get(prefix + "/achievements")
@@ -123,6 +146,9 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
     assert (await response.get_json())["members"][0]["username"] == "<script>朋友</script>"
     invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": -1}}})
     assert invalid.status_code == 400 and not getattr(config, "saved", False)
+    for end in ("2026-12-30", "2026-12-32", "20261231", "bad-date"):
+        invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_christmas_end": end}}})
+        assert invalid.status_code == 400 and not getattr(config, "saved", False)
     for fields in ({"checkin_rice_min": 101}, {"checkin_affection_max": 0.01}, {"checkin_affection_min": 0.123}, {"checkin_rice_max": -1}):
         invalid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_basic": fields}})
         assert invalid.status_code == 400 and not getattr(config, "saved", False)
@@ -131,9 +157,10 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
         assert invalid.status_code == 400 and not getattr(config, "saved", False)
     settings = await (await client.get(prefix + "/settings")).get_json()
     assert settings["values"]["general"]["checkin_shop_timezone"] == "Asia/Taipei"
-    valid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": 150}, "general": {"checkin_shop_timezone": "Asia/Taipei"}, "checkin_basic": {"checkin_rice_min": 77, "checkin_rice_max": 77, "checkin_affection_min": 1.23, "checkin_affection_max": 1.23}}})
+    valid = await client.post(prefix + "/settings/update", json={"groups": {"checkin_shop": {"checkin_affection_price": 150, "checkin_background_gold_price": 500, "checkin_christmas_end": "2026-12-31"}, "general": {"checkin_shop_timezone": "Asia/Taipei"}, "checkin_basic": {"checkin_rice_min": 77, "checkin_rice_max": 77, "checkin_affection_min": 1.23, "checkin_affection_max": 1.23}}})
     assert valid.status_code == 200 and config["checkin_shop"]["checkin_affection_price"] == 150
     assert config["general"]["checkin_shop_timezone"] == "Asia/Taipei"
+    assert config["checkin_shop"]["checkin_christmas_end"] == "2026-12-31"
     assert config["checkin_basic"]["checkin_affection_max"] == 1.23
     context._star_manager.reload.assert_awaited_once_with(PLUGIN)
     assert (await client.post(prefix + "/rice/update", json={"user_id": "123", "delta": "10", "request_id": "invalid-delta"})).status_code == 400

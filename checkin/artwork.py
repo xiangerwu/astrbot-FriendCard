@@ -15,13 +15,10 @@ from astrbot.api.event import AstrMessageEvent
 from astrbot.core.star.star_tools import StarTools
 
 from .card import (
-    CHECKIN_CARD_HEIGHT,
-    CHECKIN_CARD_WIDTH,
     BackgroundEncodingError,
     CardBackground,
     _file_to_data_url,
     build_checkin_card_data,
-    get_checkin_card_template,
 )
 from .cache import is_valid_card_png
 from .quality import (
@@ -94,6 +91,10 @@ class CheckinArtworkMixin:
             user_title=user_title,
         )
         data["friend_achievements"] = await asyncio.to_thread(self._friend_card_achievements, profile.user_id)
+        from .backgrounds import BACKGROUNDS
+        selected = BACKGROUNDS.get(background.source) if background and background.mode == "shop" else None
+        data["background_tier"] = selected.name if selected else "基礎款"
+        data["background_dark"] = bool(selected and selected.dark)
         return data
 
     async def _render_checkin_card(
@@ -264,6 +265,14 @@ class CheckinArtworkMixin:
         *,
         claim_usage: bool = True,
     ) -> CardBackground:
+        from .backgrounds import BACKGROUNDS, background_settings
+        store = getattr(self, "checkin_store", None)
+        if callable(getattr(store, "background_status", None)):
+            state = await store.background_status(str(record.user_id), background_settings(self))
+            selected = BACKGROUNDS[state["current"]]
+            # Explicit personal choices take priority; a custom default still works for basic users.
+            if selected.id != "basic" or not self._cfg_str("checkin_custom_background", ""):
+                return CardBackground(image_path=str(selected.path), mode="shop", source=selected.id, title=selected.name)
         custom_path = self._resolve_custom_background_path(
             self._cfg_str("checkin_custom_background", "")
         )

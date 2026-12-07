@@ -1,5 +1,7 @@
 """Authenticated AstrBot Plugin Pages endpoints, scoped to friend-card."""
 import asyncio
+import base64
+from datetime import date
 from copy import deepcopy
 from io import BytesIO
 import json
@@ -34,6 +36,9 @@ class ManagerApi:
             ("rice/update", self.update_rice, ["POST"]),
             ("background/upload", self.upload_background, ["POST"]),
             ("background/update", self.update_background, ["POST"]),
+            ("background/catalog", self.background_catalog, ["GET"]),
+            ("farm", self.farm, ["GET"]),
+            ("farm/action", self.farm_action, ["POST"]),
             ("data-export", self.export, ["GET"]),
             ("achievements", self.achievements, ["GET"]),
             ("achievements/patron", self.set_patron, ["POST"]),
@@ -76,6 +81,64 @@ class ManagerApi:
     async def settings(self):
         return jsonify(self.settings_data())
 
+    async def background_catalog(self):
+        from .backgrounds import BACKGROUNDS, background_settings, christmas_available
+        settings = background_settings(self.plugin)
+
+        def catalog():
+            result = []
+            for background in BACKGROUNDS.values():
+                with Image.open(background.path) as image:
+                    image.thumbnail((720, 240))
+                    output = BytesIO()
+                    image.convert("RGB").save(output, format="JPEG", quality=85)
+                available = christmas_available(self.plugin.checkin_store.today_key(), settings) if background.id == "christmas" else not background.price or settings["enabled"]
+                result.append({"id": background.id, "name": background.name,
+                               "price": settings["prices"].get(background.id, 0),
+                               "restriction": background.restriction, "available": available,
+                               "expires": settings["christmas_end"] if background.id == "christmas" else None,
+                               "image": "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")})
+            return result
+
+        return jsonify({"success": True, "backgrounds": await asyncio.to_thread(catalog),
+                        "timezone": self.plugin._cfg_str("checkin_shop_timezone", "Asia/Taipei")})
+
+    async def farm(self):
+        from .factory_engine import STATIONS, RECIPE_NAMES, RECIPE_LEVELS
+        from .factory_ui import UNITS
+        return jsonify({"success": True, "members": await self.plugin.checkin_store.factory_manager_data(),
+                        "stations": [{"name": name, "unit": unit} for name, unit in zip(STATIONS, UNITS)],
+                        "recipes": [{"name": name, "level": level} for name, level in zip(RECIPE_NAMES, RECIPE_LEVELS)],
+                        "enabled": self.plugin._cfg_bool("checkin_enabled", True),
+                        "timezone": self.plugin._cfg_str("checkin_shop_timezone", "Asia/Taipei")})
+
+    async def farm_action(self):
+        body = await self.payload()
+        uid = body.get("user_id")
+        if not isinstance(uid, str) or not uid.strip() or len(uid) > 128:
+            raise ValueError("使用者 ID 無效")
+        if not self.plugin._cfg_bool("checkin_enabled", True):
+            raise ValueError("朋友卡目前暫停營業")
+        action = body.get("action")
+        if action not in ("buy", "upgrade", "recipe", "claim", "maintain", "preserve"):
+            raise ValueError("未知的工廠操作")
+        value = body.get("value")
+        quotes = {}
+        if action in ("buy", "upgrade", "recipe"):
+            integer(value, "設施或配方", 0, 8 if action != "recipe" else 2)
+        if action in ("buy", "upgrade"):
+            quotes["expected_level"] = integer(body.get("expected_level"), "設施等級", 0, 6)
+        if action in ("buy", "upgrade", "maintain", "preserve"):
+            quotes["expected_price"] = integer(body.get("expected_price"), "確認價格", 0, 2_000_000_000)
+        if action == "claim":
+            integer(value, "領取量", 1, 100)
+            quotes["expected_fee"] = integer(body.get("expected_fee"), "手續費", 0, 100)
+        request_id = body.get("request_id")
+        if not isinstance(request_id, str) or not 8 <= len(request_id) <= 160:
+            raise ValueError("交易識別碼無效")
+        result = await self.plugin.checkin_store.factory_action(uid, "manager-farm:" + request_id, action, value, **quotes)
+        return jsonify({"success": True, **result})
+
     async def payload(self):
         payload = await request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -108,6 +171,13 @@ class ManagerApi:
                         ZoneInfo(value)
                     except (ValueError, ZoneInfoNotFoundError) as exc:
                         raise ValueError("通用時區無效，請輸入 Asia/Taipei 等 IANA 時區名稱") from exc
+                if key == "checkin_christmas_end":
+                    try:
+                        end = date.fromisoformat(value)
+                        if value != end.isoformat() or (end.month, end.day) != (12, 31):
+                            raise ValueError()
+                    except ValueError as exc:
+                        raise ValueError("聖誕卡面最後有效日須為 YYYY-12-31") from exc
                 options = spec.get("options", [])
                 if options and any(v not in options for v in (value if isinstance(value, list) else [value])):
                     raise ValueError(f"{spec['description']}選項無效")

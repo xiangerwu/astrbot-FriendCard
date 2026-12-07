@@ -181,15 +181,63 @@
         "description": "自訂卡片背景",
         "type": "string",
         "default": "",
-        "hint": "可選的本機圖片路徑；留空使用隨插件提供的背景。"
+        "hint": "可選的本機圖片路徑，作為普卡預設背景；留空使用內建普卡。個人已套用的購買卡面或限時聖誕款優先。"
       }
     }
   },
   "checkin_shop": {
     "description": "簽到商店",
     "type": "object",
-    "hint": "非預設主題與外部生圖額度的價格設定。",
+    "hint": "好感度、生圖額度與卡面商店設定。卡面依序購買，永久持有；聖誕款為限時免費權益。",
     "items": {
+      "checkin_background_shop_enabled": {
+        "description": "上架六階卡面",
+        "type": "bool",
+        "default": true,
+        "hint": "普卡免費。金卡起須先持有前一階，好感度門檻依序為 30、70、150、200、250；無限卡另需連續簽到 30 天。已購卡面永久持有，可自由切換，僅換外觀，不增加獎勵。關閉僅暫停新購，仍可預覽及套用已持有卡面。"
+      },
+      "checkin_background_gold_price": {
+        "description": "金卡價格（白飯）",
+        "type": "int",
+        "default": 500,
+        "slider": {"min": 1, "max": 1000000, "step": 1}
+      },
+      "checkin_background_platinum_price": {
+        "description": "白金卡價格（白飯）",
+        "type": "int",
+        "default": 1500,
+        "slider": {"min": 1, "max": 1000000, "step": 1}
+      },
+      "checkin_background_titanium_price": {
+        "description": "鈦金卡價格（白飯）",
+        "type": "int",
+        "default": 3000,
+        "slider": {"min": 1, "max": 1000000, "step": 1}
+      },
+      "checkin_background_signature_price": {
+        "description": "御璽卡價格（白飯）",
+        "type": "int",
+        "default": 6000,
+        "slider": {"min": 1, "max": 1000000, "step": 1}
+      },
+      "checkin_background_infinite_price": {
+        "description": "無限卡價格（白飯）",
+        "type": "int",
+        "default": 10000,
+        "slider": {"min": 1, "max": 1000000, "step": 1}
+      },
+      "checkin_christmas_enabled": {
+        "description": "免費發放聖誕卡面",
+        "type": "bool",
+        "default": true,
+        "hint": "全員在活動期間自動持有，可於 Discord 商店免費套用，無好感度或購買前階限制。活動結束或關閉後立即失效，回復先前選擇的卡面，不會影響永久卡面。"
+      },
+      "checkin_christmas_end": {
+        "description": "聖誕卡面最後有效日",
+        "type": "string",
+        "default": "2026-12-31",
+        "hint": "YYYY-12-31，例如 2026-12-31。該年 12 月 1 日至 31 日免費提供，依通用時區於隔年 1 月 1 日零時收回。不會自動於下一年重新發放。"
+      },
       "checkin_theme_cost": {
         "description": "非預設主題價格",
         "type": "int",
