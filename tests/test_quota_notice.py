@@ -17,7 +17,7 @@ async def test_public_purchase_is_shared_with_model_and_history(model_fails):
     context = NS(conversation_manager=manager, llm_generate=model,
                  get_current_chat_provider_id=AsyncMock(return_value='existing-provider'),
                  persona_manager=NS(resolve_selected_persona=AsyncMock(return_value=(
-                     'whale', {'prompt': '小鯨魚人格'}, None, False))))
+                     'whale', {'prompt': '小鯨魚人格'}, False))))
     channel = NS(send=AsyncMock())
     event = NS(get_sender_id=lambda: '123', unified_msg_origin='bot:GroupMessage:456',
                message_obj=NS(raw_message=NS(channel=channel)))
@@ -28,6 +28,8 @@ async def test_public_purchase_is_shared_with_model_and_history(model_fails):
     assert '<@123>' in text and '+1 張' in text and '2026-12-01' in text
     assert '192' not in text
     assert model.await_args.kwargs['chat_provider_id'] == 'existing-provider'
+    context.persona_manager.resolve_selected_persona.assert_awaited_once_with(
+        umo=event.unified_msg_origin, platform_name='discord')
     assert '使用者 123' in model.await_args.kwargs['prompt']
     assert '重新檢查即時額度' in manager.add_message_pair.await_args.args[1]['content']
     assert manager.add_message_pair.await_args.args[2]['content'] == text

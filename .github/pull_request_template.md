@@ -18,10 +18,7 @@
 
 ## 验证
 
-- [ ] `python -m compileall -q main.py checkin pixiv plugin_api scripts/ci tests`
-- [ ] `python -m json.tool _conf_schema.json`
-- [ ] `node --check pages/pluginCenter/app.js`
-- [ ] `pytest` 全绿
+- [ ] `uvx pre-commit run --all-files --hook-stage manual`
 - [ ] 手工验证（如适用）：
 
 ## 风险与兼容性

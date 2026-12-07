@@ -27,8 +27,14 @@ def test_offline_matches_repeated_views_through_expiry_and_midnights():
     advance(state, START + 3 * DAY + 17, TZ)
     assert state == single
     assert state["last"] >= state["maintained_until"] and not state["preserved"] and state["claimed"] == 0
-    assert upgrade_cost(5) == 250
     assert (claim_fee(30), claim_fee(53), claim_fee(100)) == (1, 3, 12)
+
+
+def test_station_prices_from_purchase_through_level_six():
+    for station, first in enumerate((10, 9, 10, 8, 12, 9, 11, 7, 13)):
+        assert [upgrade_cost(station, level) for level in range(6)] == [
+            5, first, first * 10, first * 100, first * 1000, first * 10000,
+        ]
 
 
 def test_transport_clock_full_storage_and_cold_chain():

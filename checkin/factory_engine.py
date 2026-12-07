@@ -3,6 +3,7 @@ from datetime import datetime, time, timedelta
 
 DAY = 86_400
 STATIONS = ("農田", "運輸列車", "乾燥穀倉", "3 噸半", "碾米廠", "肥魚貨運", "冷凍艙", "輸送帶", "食品加工廠")
+FIRST_UPGRADE_PRICES = (10, 9, 10, 8, 12, 9, 11, 7, 13)
 ACRES = (0, 1, 2, 3, 4, 6, 8)
 RECIPE_NAMES = ("糙米", "精米", "胚芽米")
 RECIPE_LEVELS = (1, 3, 5)
@@ -22,10 +23,10 @@ def new_state(now):
     }
 
 
-def upgrade_cost(current_level):
+def upgrade_cost(station, current_level):
     if not 0 <= current_level < 6:
         raise ValueError("設備已達最高等級")
-    return 5 if current_level == 0 else 10 * current_level ** 2
+    return 5 if current_level == 0 else FIRST_UPGRADE_PRICES[station] * 10 ** (current_level - 1)
 
 
 def maintenance_cost(state):

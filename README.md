@@ -58,4 +58,4 @@ https://github.com/xiangerwu/astrbot-FriendCard
 
 ## 版本更新
 
-**v0.8.9** 更正插件作者為 xiangerwu，並更新為托腮持卡的人物圖示。[完整更新紀錄](CHANGELOG.md)
+**v0.8.10** 新增六階卡面與免費限時聖誕款，預覽與購買按鈕分開；補齊管理頁卡面目錄及農田管理，調整各站升級價格，修正生圖額度通知的人格介接。[完整更新紀錄](CHANGELOG.md)

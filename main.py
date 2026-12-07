@@ -27,7 +27,7 @@ from .checkin.discord_shop import DiscordMenuPrivacyLink, open_friend_card, hand
 from .checkin.image_quota import ImageQuotaLink, PLUGIN as IMAGE_PLUGIN
 
 PLUGIN_NAME = "astrbot_plugin_friend_card"
-PLUGIN_VERSION = "v0.8.9"
+PLUGIN_VERSION = "v0.8.10"
 LOG_PREFIX = "[FriendCard]"
 CHECKIN_REGEX_PATTERN = r"^(?!/)(?:签到|簽到)$"
 

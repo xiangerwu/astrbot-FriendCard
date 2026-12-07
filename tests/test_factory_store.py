@@ -85,8 +85,8 @@ async def test_factory_upgrades_maintenance_and_freshness(tmp_path):
     before = await store.find_coins("p")
     with pytest.raises(ValueError, match="價格已更新"):
         await buy("bad-price", "upgrade", 8, expected_price=10)
-    upgraded = await buy("cook2", "upgrade", 8, expected_price=11)
-    assert upgraded["coins"] == before - 11
+    upgraded = await buy("cook2", "upgrade", 8, expected_price=14)
+    assert upgraded["coins"] == before - 14
     with pytest.raises(ValueError, match="解鎖"):
         await buy("recipe", "recipe", 1)
     now += timedelta(hours=1)

@@ -4,7 +4,40 @@ repos:
       - id: ruff-check
         name: ruff check
         entry: ruff check .
+        args:
+          - --extend-select=TID251
+          - '--config=lint.flake8-tidy-imports.banned-api.logging.msg = "Use from astrbot.api import logger"'
         language: python
         additional_dependencies:
           - ruff==0.12.0
         pass_filenames: false
+      - id: config-schema-json
+        name: Validate plugin configuration JSON
+        entry: python -m json.tool _conf_schema.json
+        language: system
+        pass_filenames: false
+        files: ^_conf_schema\.json$
+      - id: compile-plugin
+        name: Compile plugin Python sources
+        entry: python -m compileall -q main.py checkin
+        language: system
+        pass_filenames: false
+        files: ^(main\.py$|checkin/.*\.py$)
+      - id: dashboard-syntax
+        name: Check dashboard JavaScript syntax
+        entry: node --check pages/dashboard/app.js
+        language: system
+        pass_filenames: false
+        files: ^pages/dashboard/app\.js$
+      - id: plugin-tests
+        name: Run plugin regression suite
+        entry: >-
+          uv run --no-project --python 3.12
+          --with astrbot --with pytest --with pytest-asyncio
+          --with aiohttp-socks==0.12.0 --with Pillow --with lunar-python
+          --with opencc-python-reimplemented==0.1.7 --with aiofiles --with discord.py
+          python -m pytest tests -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [manual]

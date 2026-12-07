@@ -21,10 +21,8 @@ async def notify_quota_purchase(plugin, event, purchase, zone):
         cid = await manager.get_curr_conversation_id(event.unified_msg_origin)
         if not cid:
             cid = await manager.new_conversation(event.unified_msg_origin)
-        conversation = await manager.get_conversation(event.unified_msg_origin, cid)
-        _, persona, _, _ = await plugin.context.persona_manager.resolve_selected_persona(
+        _, persona, _ = await plugin.context.persona_manager.resolve_selected_persona(
             umo=event.unified_msg_origin,
-            conversation_persona_id=getattr(conversation, 'persona_id', None),
             platform_name='discord')
         provider = await plugin.context.get_current_chat_provider_id(event.unified_msg_origin)
         response = await asyncio.wait_for(plugin.context.llm_generate(

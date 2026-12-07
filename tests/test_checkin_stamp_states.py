@@ -203,3 +203,28 @@ async def test_status_card_reads_current_totals_without_checking_in(tmp_path, si
     assert record.total_days_after == profile.total_days
     if not signed:
         assert record.coins_reward == 0 and record.affection_reward == 0
+
+
+@pytest.mark.asyncio
+async def test_render_deadline_cancels_hung_renderer(monkeypatch):
+    import asyncio
+    from astrbot_plugin_friend_card.checkin import artwork
+    plugin = object.__new__(FriendCardPlugin)
+    plugin._prepare_checkin_card_data = AsyncMock(return_value={})
+    cancelled = []
+    async def hung(*args, **kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(True)
+    plugin._render_checkin_card = hung
+    timeout = asyncio.timeout
+    def short_timeout(seconds):
+        assert seconds == 60
+        return timeout(0.01)
+    monkeypatch.setattr(artwork.asyncio, "timeout", short_timeout)
+    with pytest.raises(TimeoutError):
+        await plugin._render_checkin_card_with_fallback(
+            SimpleNamespace(), profile=_profile(), record=_record(),
+            background=None, bot_name="test", preferred_tier="极致")
+    assert cancelled == [True]

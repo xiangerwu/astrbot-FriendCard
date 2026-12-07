@@ -17,7 +17,7 @@ def _upgrade_price(state, station):
         return None
     upgraded = {**state, "levels": state["levels"].copy()}
     upgraded["levels"][station] += 1
-    price = engine.upgrade_cost(level)
+    price = engine.upgrade_cost(station, level)
     if state["maintained_until"] > state["last"]:
         price += engine.maintenance_cost(upgraded) - engine.maintenance_cost(state)
     if state["preserved"]:
