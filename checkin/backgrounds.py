@@ -33,13 +33,13 @@ class Background:
 
 
 BACKGROUNDS = {b.id: b for b in (
-    Background("basic", "普卡", "01-basic.png"),
-    Background("gold", "金卡", "02-gold.png", 500, 30, "basic"),
-    Background("platinum", "白金卡", "03-platinum.png", 1500, 70, "gold"),
-    Background("titanium", "鈦金卡", "04-titanium.png", 3000, 150, "platinum", dark=True),
-    Background("signature", "御璽卡", "05-signature.png", 6000, 200, "titanium", dark=True),
-    Background("infinite", "無限卡", "06-infinite.png", 10000, 250, "signature", 30, True),
-    Background("christmas", "聖誕款", "07-christmas.png"),
+    Background("basic", "普卡", "01-basic.webp"),
+    Background("gold", "金卡", "02-gold.webp", 500, 30, "basic"),
+    Background("platinum", "白金卡", "03-platinum.webp", 1500, 70, "gold"),
+    Background("titanium", "鈦金卡", "04-titanium.webp", 3000, 150, "platinum", dark=True),
+    Background("signature", "御璽卡", "05-signature.webp", 6000, 200, "titanium", dark=True),
+    Background("infinite", "無限卡", "06-infinite.webp", 10000, 250, "signature", 30, True),
+    Background("christmas", "聖誕款", "07-christmas.webp"),
 )}
 
 

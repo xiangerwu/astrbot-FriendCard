@@ -1,0 +1,4 @@
+# Keep source artwork in Git; releases use the full-resolution WebP assets.
+/assets/card-backgrounds/*.png export-ignore
+# Runtime renderers use the bundled WOFF2 font.
+/templates/checkin_themes/default/fonts/NotoSansTC-banner.ttf export-ignore

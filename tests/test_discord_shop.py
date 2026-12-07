@@ -329,8 +329,8 @@ async def test_native_button_pages_purchases_owner_and_stale_offer(tmp_path, mon
         assert f"{page + 1}/3" in parsed[3][0].footer.text
         assert len(parsed[2].children) == (11 if page == 2 else 4)
         if page == 2:
-            assert parsed[3][0].image.url == "attachment://01-basic.png"
-            assert parsed[1][0].filename == "01-basic.png"
+            assert parsed[3][0].image.url == "attachment://01-basic.webp"
+            assert parsed[1][0].filename == "01-basic.webp"
     for page in range(3):
         raw = await click(pages[0].children[page], 10 + page)
         raw.edit_original_response.assert_awaited_once()

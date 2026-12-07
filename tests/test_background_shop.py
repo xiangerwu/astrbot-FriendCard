@@ -142,9 +142,10 @@ async def test_discord_preview_attachment_restrictions_and_private_purchase(tmp_
     plugin = plugin_for(store)
     chain = await background_page(plugin, event(), "gold")
     kwargs = await shop_message_kwargs(chain)
-    assert kwargs["embed"].image.url == "attachment://02-gold.png"
-    assert kwargs["files"][0].filename == "02-gold.png"
-    assert kwargs["files"][0].fp.read(8) == b"\x89PNG\r\n\x1a\n"
+    assert kwargs["embed"].image.url == "attachment://02-gold.webp"
+    assert kwargs["files"][0].filename == "02-gold.webp"
+    header = kwargs["files"][0].fp.read(12)
+    assert header[:4] == b"RIFF" and header[8:] == b"WEBP"
     detail = kwargs["embed"].fields[0].value
     assert "500 白飯" in detail and "好感度 ≥ 30" in detail and "永久持有" in detail
     buy = chain[-2].buttons[0].action.data
@@ -163,7 +164,7 @@ async def test_discord_preview_attachment_restrictions_and_private_purchase(tmp_
     e = event(updated[-2].buttons[0].action.data, "new-gold-order")
     await handle_shop_button(plugin, e)
     assert await store.find_coins("123") == 29400
-    assert e.message_obj.raw_message.edit_original_response.await_args.kwargs["files"][0].filename == "02-gold.png"
+    assert e.message_obj.raw_message.edit_original_response.await_args.kwargs["files"][0].filename == "02-gold.webp"
     # Previewing later tiers keeps the purchase visible but disabled.
     locked = await background_page(plugin, event(), "infinite")
     assert "須先購買御璽卡" in locked[0].fields[0]["value"]
