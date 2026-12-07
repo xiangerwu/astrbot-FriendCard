@@ -133,8 +133,10 @@ async def test_established_factory_puts_daily_actions_on_dashboard(tmp_path):
     assert all(unit.endswith(" LV3") for unit in units(content))
     actions = [b.action.data for row in chain[1:] for b in row.buttons if "op" in b.action.data]
     assert [(a["op"], a["control"]) for a in actions] == [
-        ("claim", "領 30 碗 · 費 1"),
-        ("maintain", "維護 24 小時 · 2 碗"), ("preserve", "今晚保鮮 · 3 碗")]
+        ("claim", "免費領 20 碗"),
+        ("claim", "全領 30 碗 · 費 1"),
+        ("maintain", "維護 24 小時 · 2 碗"),
+        ("preserve", "今晚保鮮 · 3 碗")]
     assert all(a["page"] == 0 for a in actions)
     assert {f.name: f.value for f in chain[0].to_discord_embed().fields}["維護"] == "停機，待付 2 碗"
     # Recipes belong to the mill; the retired 米種/每日/領取 pages fall back to the dashboard.

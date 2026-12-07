@@ -26,11 +26,11 @@ def new_state(now):
 def upgrade_cost(station, current_level):
     if not 0 <= current_level < 6:
         raise ValueError("設備已達最高等級")
-    return 5 if current_level == 0 else FIRST_UPGRADE_PRICES[station] * 10 ** (current_level - 1)
+    return 5 if current_level == 0 else FIRST_UPGRADE_PRICES[station] * current_level ** 2
 
 
 def maintenance_cost(state):
-    return max(0, max(state["levels"]) - 1)
+    return 0
 
 
 def preservation_cost(state):

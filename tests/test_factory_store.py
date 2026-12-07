@@ -133,11 +133,8 @@ async def test_factory_upgrades_maintenance_and_freshness(tmp_path):
     await buy("field2", "upgrade", 0, expected_level=1)
     with pytest.raises(ValueError, match="等級已更新"):
         await buy("bad-level", "upgrade", 0, expected_level=1)
-    paid = await buy("power", "maintain")
-    assert paid["maintained_until"] == int(now.timestamp()) + 86400
-    assert (await buy("power", "maintain"))["duplicate"]
     with pytest.raises(ValueError, match="無須再繳"):
-        await buy("power-again", "maintain")
+        await buy("power", "maintain")
     assert (await buy("ice", "preserve"))["preserved"]
     with pytest.raises(ValueError, match="已經保鮮"):
         await buy("again", "preserve")
@@ -150,13 +147,4 @@ async def test_factory_upgrades_maintenance_and_freshness(tmp_path):
         await buy("recipe", "recipe", 1)
     now += timedelta(hours=1)
     result = await store.factory_status("p")
-    assert not result["preserved"] and result["maintained"]
-    now += timedelta(hours=23)
-    assert not (await store.factory_status("p"))["maintained"]
-    await store.spend_coins(user_id="p", cost=await store.find_coins("p"))
-    with pytest.raises(ValueError, match="白飯不足"):
-        await buy("renew", "maintain")
-    assert not (await store.factory_status("p"))["maintained"]
-    await store.add_coins(user_id="p", amount=1)
-    renewed = await buy("renew", "maintain")
-    assert renewed["coins"] == 0 and renewed["maintained_until"] == int(now.timestamp()) + 86400
+    assert not result["preserved"] and result["maintenance_cost"] == 0

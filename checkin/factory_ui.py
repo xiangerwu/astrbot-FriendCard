@@ -109,7 +109,12 @@ def _overview(uid, state):
         fields.append({"name": "下一步", "value": hint, "inline": False})
     actions = []
     if gross:
-        actions.append(_button(uid, 0, f"領 {gross} 碗 · 費 {fee}", "claim", value=gross, fee=fee))
+        free_left = max(0, 20 - claimed)
+        if fee > 0 and 0 < free_left < gross:
+            actions.append(_button(uid, 0, f"免費領 {free_left} 碗", "claim", value=free_left, fee=0))
+            actions.append(_button(uid, 0, f"全領 {gross} 碗 · 費 {fee}", "claim", value=gross, fee=fee))
+        else:
+            actions.append(_button(uid, 0, f"領 {gross} 碗 · 費 {fee}", "claim", value=gross, fee=fee))
     if cost and not state["maintained"]:
         actions.append(_button(uid, 0, f"維護 24 小時 · {cost} 碗", "maintain", price=cost))
     if levels[8] and not state["preserved"]:

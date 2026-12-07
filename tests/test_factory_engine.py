@@ -51,7 +51,7 @@ def test_offline_matches_repeated_views_through_expiry_and_midnights():
 def test_station_prices_from_purchase_through_level_six():
     for station, first in enumerate((10, 9, 10, 8, 12, 9, 11, 7, 13)):
         assert [upgrade_cost(station, level) for level in range(6)] == [
-            5, first, first * 10, first * 100, first * 1000, first * 10000,
+            5, first, first * 4, first * 9, first * 16, first * 25,
         ]
 
 
@@ -108,7 +108,7 @@ def test_maintenance_runs_through_midnight_and_stops_at_expiry():
     advance(split, expiry, TZ)
     assert split["pending"] == 4 and split["work"][8] == 0
     advance(split, expiry + DAY, TZ)
-    assert once == split and once["pending"] == 4
+    assert once == split and once["pending"] == 8
 
 
 def test_unpaid_midnight_threshold_applies_before_deduction():
