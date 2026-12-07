@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.8.10** adds six card tiers and a free seasonal Christmas background, with separate preview and purchase buttons. The AstrBot dashboard now includes the background catalog and farm management. This release also updates station upgrade prices and fixes persona integration for image-credit purchase notices. [Full changelog](CHANGELOG.md)
+**v0.8.15** adds six card tiers and a free seasonal Christmas background, with separate preview and purchase buttons. The AstrBot dashboard now includes the background catalog and farm management. This release also updates station upgrade prices and fixes persona integration for image-credit purchase notices. [Full changelog](CHANGELOG.md)
