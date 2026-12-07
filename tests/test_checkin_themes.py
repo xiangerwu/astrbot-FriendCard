@@ -69,16 +69,10 @@ def test_all_registered_checkin_themes_are_self_contained() -> None:
         assert "https://" not in rendered
         assert "http://" not in rendered
         assert theme.template_dir(plugin_root).name == theme.theme_id
-        preview = theme.preview_path(plugin_root)
-        assert preview.is_file()
-        assert preview.suffix.lower() == ".webp"
         import base64
         import re
         from io import BytesIO
         from PIL import Image
-        with Image.open(preview) as image:
-            assert image.format == "WEBP"
-            image.verify()
         payload = re.search(r"data:image/webp;base64,([A-Za-z0-9+/=]+)", rendered).group(1)
         with Image.open(BytesIO(base64.b64decode(payload))) as image:
             assert image.format == "WEBP"

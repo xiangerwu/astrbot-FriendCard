@@ -16,6 +16,24 @@ TZ = ZoneInfo("Asia/Taipei")
 START = int(datetime(2026, 12, 5, 0, tzinfo=TZ).timestamp())
 
 
+def test_two_day_production_from_empty_factory():
+    for level, recipe, first, steady in [
+        (1, 0, 0, 1), (2, 0, 3, 4), (3, 1, 10, 12),
+        (4, 1, 22, 25), (5, 2, 46, 50), (6, 2, 94, 100),
+    ]:
+        state = new_state(START)
+        state.update(levels=[level] * 9, recipe=recipe,
+                     active_until=START + DAY, maintained_until=START + DAY)
+        advance(state, START + DAY - 1, TZ)
+        assert state["pending"] == first
+        state["pending"] = 0
+        advance(state, START + DAY, TZ)
+        state.update(active_until=START + 2 * DAY, maintained_until=START + 2 * DAY)
+        advance(state, START + 2 * DAY - 1, TZ)
+        assert state["pending"] == steady
+        assert steady - claim_fee(steady) - (level - 1) == (1, 3, 10, 22, 43, 83)[level - 1]
+
+
 def test_offline_matches_repeated_views_through_expiry_and_midnights():
     state = new_state(START)
     state.update(levels=[4] * 9, active_until=START + DAY + 349, maintained_until=START + DAY + 197,

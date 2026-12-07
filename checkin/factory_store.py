@@ -97,7 +97,25 @@ class FactoryStoreMixin:
 
     async def factory_status(self, user_id):
         async with self._lock:
-            return await asyncio.to_thread(self._factory_transaction, str(user_id), None, "status", None, None, None, None)
+            return await asyncio.to_thread(self._factory_status_sync, str(user_id))
+
+    def _factory_status_sync(self, uid):
+        # Viewing projects current production without writing; the next real action settles it.
+        with closing(self._connect()) as conn:
+            instant = self.now_iso()
+            row = conn.execute("SELECT coins FROM checkin_users WHERE user_id=?", (uid,)).fetchone()
+            return _view(self._current_factory(conn, uid, _epoch(instant)), row["coins"] if row else 0)
+
+    def _current_factory(self, conn, uid, now):
+        state = self._load_factory(conn, uid, now)
+        if state is None:
+            state = engine.new_state(now)
+            # A recent check-in also activates land purchased later the same day.
+            record = conn.execute("SELECT created_at FROM checkin_records WHERE user_id=? "
+                                  "ORDER BY date_key DESC LIMIT 1", (uid,)).fetchone()
+            if record:
+                state["active_until"] = _epoch(record[0]) + 86400
+        return state
 
     async def factory_action(self, user_id, request_id, action, value=None, *, expected_level=None, expected_price=None,
                              expected_fee=None):
@@ -113,30 +131,18 @@ class FactoryStoreMixin:
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             kind = "factory_" + action
-            if request_id is not None:
-                prior = conn.execute("SELECT user_id,kind,result FROM friend_card_operations WHERE request_id=?",
-                                     (request_id,)).fetchone()
-                if prior:
-                    result = json.loads(prior["result"])
-                    if prior["user_id"] != uid or prior["kind"] != kind or result.get("value") != value:
-                        raise ValueError("交易識別碼已用於其他操作")
-                    return {**result, "duplicate": True}
+            prior = conn.execute("SELECT user_id,kind,result FROM friend_card_operations WHERE request_id=?",
+                                 (request_id,)).fetchone()
+            if prior:
+                result = json.loads(prior["result"])
+                if prior["user_id"] != uid or prior["kind"] != kind or result.get("value") != value:
+                    raise ValueError("交易識別碼已用於其他操作")
+                return {**result, "duplicate": True}
             instant = self.now_iso()
             now = _epoch(instant)
             row = conn.execute("SELECT coins FROM checkin_users WHERE user_id=?", (uid,)).fetchone()
             coins = row["coins"] if row else 0
-            state = self._load_factory(conn, uid, now)
-            if state is None:
-                state = engine.new_state(now)
-                # A recent check-in also activates land purchased later the same day.
-                record = conn.execute("SELECT created_at FROM checkin_records WHERE user_id=? "
-                                      "ORDER BY date_key DESC LIMIT 1", (uid,)).fetchone()
-                if record:
-                    state["active_until"] = _epoch(record[0]) + 86400
-            if action == "status":
-                if any(state["levels"]):
-                    self._save_factory(conn, uid, state)
-                return _view(state, coins)
+            state = self._current_factory(conn, uid, now)
             if row is None:
                 raise ValueError("請先簽到取得白飯，再購買農田")
             if not state["levels"][0] and (action != "buy" or value != 0):

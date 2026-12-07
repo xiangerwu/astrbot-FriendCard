@@ -9,6 +9,65 @@ from astrbot_plugin_friend_card.checkin.store import CheckinStore
 
 
 @pytest.mark.asyncio
+async def test_manager_farm_projection_keeps_existing_state_and_wallet_unchanged(tmp_path):
+    store = CheckinStore(tmp_path)
+    now = datetime.fromisoformat("2026-12-05T23:59:59+08:00")
+    store.now_iso = lambda: now.isoformat()
+    await store.get_profile("u")
+    await store.add_coins(user_id="u", amount=5)
+    await store.factory_action("u", "first-field", "buy", 0)
+    before = store._db_path.read_bytes()
+
+    now += timedelta(seconds=1)
+    members = await store.factory_manager_data()
+    assert [(row["user_id"], row["last"], row["coins"]) for row in members] == [
+        ("u", int(now.timestamp()), 0),
+    ]
+    assert store._db_path.read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_status_view_is_live_and_read_only_then_next_action_settles(tmp_path):
+    store = CheckinStore(tmp_path)
+    now = datetime.fromisoformat("2026-12-05T10:00:00+08:00")
+    store.now_iso = lambda: now.isoformat()
+    store.today_key = lambda: now.date().isoformat()
+    await store.checkin(user_id="u", username="農夫", bot_name="鯨")
+    await store.factory_action("u", "field", "buy", 0)
+    start = int(now.timestamp())
+    before = store._db_path.read_bytes()
+
+    now += timedelta(hours=6)
+    traced_sql = []
+    orig_connect = store._connect
+
+    def traced_connect():
+        conn = orig_connect()
+        conn.set_trace_callback(traced_sql.append)
+        return conn
+
+    store._connect = traced_connect
+    try:
+        viewed = await store.factory_status("u")
+    finally:
+        store._connect = orig_connect
+
+    assert not any(
+        any(tok in sql.upper() for tok in ("BEGIN IMMEDIATE", "INSERT", "UPDATE", "DELETE", "REPLACE"))
+        for sql in traced_sql
+    )
+    assert viewed["last"] == int(now.timestamp()) > start
+    assert viewed["stock"]["field"] > 0
+    assert store._db_path.read_bytes() == before
+    with sqlite3.connect(store._db_path) as conn:
+        saved = json.loads(conn.execute("SELECT state FROM friend_card_factories WHERE user_id='u'").fetchone()[0])
+    assert saved["last"] == start
+
+    acted = await store.factory_action("u", "train", "buy", 1)
+    assert acted["last"] == viewed["last"] and acted["stock"] == viewed["stock"]
+
+
+@pytest.mark.asyncio
 async def test_factory_wallet_restart_and_receipts(tmp_path):
     store = CheckinStore(tmp_path)
     now = datetime.fromisoformat("2026-12-05T10:00:00+08:00")

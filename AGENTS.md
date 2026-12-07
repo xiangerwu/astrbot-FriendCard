@@ -1,1 +1,1 @@
-Keep changes within the requested scope. Use isolated data for verification.
+Stay within the requested scope.

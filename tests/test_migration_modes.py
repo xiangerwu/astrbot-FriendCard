@@ -22,6 +22,8 @@ async def test_local_mode_and_migration_preserve_records_without_awarding_twice(
     before = await source.export_snapshot()
     target_path = tmp_path / "new/checkin.sqlite3"
     copy_legacy_database(source._db_path, target_path)
+    backup_path = target_path.with_name("checkin.before-migration.sqlite3")
+    initial_backup = backup_path.read_bytes()
     target = CheckinStore(target_path.parent)
     assert snapshot_digest(await target.export_snapshot()) == snapshot_digest(before)
     duplicate = await target.checkin(user_id="123", username="朋友", bot_name="小鯨魚")
@@ -32,7 +34,7 @@ async def test_local_mode_and_migration_preserve_records_without_awarding_twice(
     copy_legacy_database(source._db_path, target_path)
     assert (await target.get_profile("123")).coins == first.profile.coins + 1
     assert snapshot_digest(await source.export_snapshot()) == snapshot_digest(before)
-    assert target_path.with_name("checkin.before-migration.sqlite3").exists()
+    assert backup_path.read_bytes() == initial_backup
 
 
 def test_unknown_external_provider_does_not_fall_back():

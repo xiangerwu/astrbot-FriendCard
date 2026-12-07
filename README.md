@@ -40,7 +40,7 @@ https://github.com/xiangerwu/astrbot-FriendCard
 | 200 以上、未滿 250 | 1,500 碗 |
 | 250 以上 | 3,000 碗 |
 
-若管理員已設定生圖插件與個人額度連動，也能購買當天有效的生圖額度。購買成功時會在頻道通知，白飯餘額只有本人看得到。[設定與連動](docs/project/configuration.md)
+若管理員已設定生圖插件與個人額度連動，也能購買當天有效的生圖額度。購買成功時會在頻道通知，白飯餘額只有本人看得到。
 
 ## 經營白飯工廠
 
@@ -52,7 +52,7 @@ https://github.com/xiangerwu/astrbot-FriendCard
 
 ## 文件與授權
 
-[指令參考](docs/user/commands.md) · [簽到與朋友卡](docs/user/checkin.md) · [開發與測試](docs/dev/README.md) · [打包與發布](docs/publishing.md)
+[指令參考](docs/user/commands.md) · [簽到與朋友卡](docs/user/checkin.md)
 
 本插件的簽到與商店功能源自 [astrbot_plugin_get_px](https://github.com/shitianyaa/astrbot_plugin_get_px)，沿用 [MIT 授權](LICENSE)。
 

@@ -303,11 +303,12 @@ class CheckinShopMixin:
             )
         preview_path = theme.preview_path(PLUGIN_ROOT)
         if not preview_path.is_file():
-            logger.error(
-                f"{LOG_PREFIX} 签到主题预览图不存在: "
-                f"theme_id={theme.theme_id} file={preview_path.name}"
+            return event.plain_result(
+                tw_output(
+                    f"主題預覽：{theme.code} · {theme.name}\n{theme.description}\n"
+                    "（舊版簽到主題預覽圖已停用，卡片背景請透過 /朋友卡 → 商店 → 卡片背景預覽）"
+                )
             )
-            return event.plain_result(tw_output("主题预览图缺失，请联系管理员重新安装插件"))
         return event.chain_result(
             [
                 Plain(tw_output(f"主题预览：{theme.code} · {theme.name}\n{theme.description}")),

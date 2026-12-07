@@ -33,7 +33,7 @@ Open **成就** to look up badge requirements. For example, a ten-day check-in s
 
 Open **商店** to buy one affection point at a time. You can buy up to 20 points per day, and a purchase cannot take your balance above 300 affection. The price per point depends on your affection before purchase: the base price (200 bowls by default) through 150, then 1,000 above 150, 1,500 from 200 and 3,000 from 250.
 
-Servers with the image-generation quota integration can also sell a same-day image credit. A successful credit purchase is announced in the channel. Your rice balance stays private. [Integration settings (中文)](docs/project/configuration.md)
+Servers with the image-generation quota integration can also sell a same-day image credit. A successful credit purchase is announced in the channel. Your rice balance stays private.
 
 ## Run a rice factory
 
@@ -45,7 +45,7 @@ Each daily check-in activates the field for 24 hours. The factory has its own da
 
 ## Documentation and license
 
-[Command reference](docs/user/commands.md) · [Player guide](docs/user/checkin.md) · [Development and testing](docs/dev/README.md) · [Release packaging](docs/publishing.md)
+[Command reference](docs/user/commands.md) · [Player guide](docs/user/checkin.md)
 
 The check-in and shop features are based on [astrbot_plugin_get_px](https://github.com/shitianyaa/astrbot_plugin_get_px) and distributed under the [MIT license](LICENSE).
 

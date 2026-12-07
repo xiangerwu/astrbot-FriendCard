@@ -24,15 +24,6 @@ CHECKIN_CARD_HEIGHT = 945
 _PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _CSS_MARKER = "/*__CHECKIN_CARD_CSS__*/"
 _FONT_DATA_MARKER = "__CHECKIN_CARD_FONT_DATA__"
-_FONT_PATH = (
-    _PLUGIN_ROOT
-    / "templates"
-    / "checkin_themes"
-    / "default"
-    / "fonts"
-    / "LXGWWenKaiLite-GB2312.woff2"
-)
-_SEASON_SHARED_DIR = _PLUGIN_ROOT / "templates" / "checkin_themes" / "_shared"
 _SEASON_ART_MARKER = "<!--__CHECKIN_CARD_ARTWORK__-->"
 # 背景图以 base64 内联进模板后整体 POST 给 T2I 端点；原图过大时请求体可达
 # 10MB 以上，远端网关会直接 504，签到卡随后因拿不到 JPEG 而全部降档失败。
