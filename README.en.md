@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.9.0** makes the rice-factory status view strictly read-only without write locks, removes legacy theme previews, unused fonts, duplicate PNGs and redundant internal prose in favor of automated invariant tests (reducing the release archive to 4.73 MiB), alongside the six card tiers, seasonal Christmas card and AstrBot dashboard updates. [Full changelog](CHANGELOG.md)
+**v0.9.1** restores quadratic rice-factory upgrade pricing, waives equipment maintenance fees, adds a fee-free claim button alongside full claim, and optimizes avatar fetching (512 px), single-pass resizing, 15 s fallback timeout, and media logging. [Full changelog](CHANGELOG.md)
