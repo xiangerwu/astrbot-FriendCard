@@ -48,9 +48,9 @@ def test_discord_avatar_and_default_slot(field):
     from jinja2 import Template
     from astrbot_plugin_friend_card.checkin.card import get_checkin_card_template
     plugin = object.__new__(FriendCardPlugin)
-    user = SimpleNamespace(display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatars/123/test.png"))
+    user = SimpleNamespace(display_avatar=SimpleNamespace(url="https://cdn.discordapp.com/avatars/123/test.png?size=1024&keep=1"))
     event = SimpleNamespace(get_sender_id=lambda: "123", get_platform_name=lambda: "discord", message_obj=SimpleNamespace(raw_message=SimpleNamespace(**{field: user})))
-    assert plugin._checkin_avatar_url(event) == user.display_avatar.url
+    assert plugin._checkin_avatar_url(event) == "https://cdn.discordapp.com/avatars/123/test.png?size=512&keep=1"
     event.message_obj.raw_message = None
     assert plugin._checkin_avatar_url(event) == ""
     template = Template(get_checkin_card_template())

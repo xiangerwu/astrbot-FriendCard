@@ -7,6 +7,7 @@ from functools import lru_cache
 from html import escape
 from math import floor
 from pathlib import Path
+import time
 from typing import Any, Iterable
 
 from astrbot.api import logger
@@ -218,7 +219,7 @@ def build_checkin_card_view_model(
     artwork_url = (
         background.data_url
         if background.data_url is not None
-        else _file_to_data_url(background.image_path)
+        else _file_to_data_url(background.image_path, source_type=background.mode)
     )
     if background.image_path and not artwork_url:
         raise BackgroundEncodingError("selected background could not be encoded")
@@ -320,13 +321,16 @@ def build_checkin_card_data(
 
 
 
-def _file_to_data_url(path: str, *, max_edge: int = _DATA_URL_MAX_EDGE) -> str:
+def _file_to_data_url(
+    path: str, *, max_edge: int = _DATA_URL_MAX_EDGE, source_type: str = "unknown"
+) -> str:
     """验证背景并限制内联体积；处理失败时返回空背景。"""
     if not path:
         return ""
     file_path = Path(path)
     if not file_path.is_file():
         return ""
+    started = time.perf_counter()
     try:
         from io import BytesIO
 
@@ -344,21 +348,25 @@ def _file_to_data_url(path: str, *, max_edge: int = _DATA_URL_MAX_EDGE) -> str:
             and max(width, height) <= max_edge
         ):
             data = base64.b64encode(source_bytes).decode("ascii")
-            return f"data:{mime_type};base64,{data}"
-        data, compressed_bytes = _compress_artwork_for_card(
-            source_bytes, max_edge=max_edge
-        )
-        logger.debug(
-            f"{LOG_PREFIX} 签到背景图片已压缩: "
-            f"original_bytes={len(source_bytes)} "
-            f"compressed_bytes={compressed_bytes} "
-            f"max_edge={max_edge}"
-        )
+            output_bytes = len(source_bytes)
+            data = f"data:{mime_type};base64,{data}"
+        else:
+            data, output_bytes = _compress_artwork_for_card(
+                source_bytes, max_edge=max_edge
+            )
+        if source_type != "achievement":
+            logger.info(
+                f"{LOG_PREFIX} background(背景)處理完成: source_type={source_type} "
+                f"original_size={width}x{height} original_bytes={len(source_bytes)} "
+                f"output_bytes={output_bytes} max_edge={max_edge} "
+                f"elapsed_ms={(time.perf_counter() - started) * 1000:.1f}"
+            )
         return data
     except Exception as e:
         logger.warning(
-            f"{LOG_PREFIX} 签到背景图片处理失败: "
-            f"error_type={type(e).__name__}"
+            f"{LOG_PREFIX} background(背景)處理失敗: source_type={source_type} "
+            f"reason={type(e).__name__} "
+            f"elapsed_ms={(time.perf_counter() - started) * 1000:.1f}"
         )
         return ""
 

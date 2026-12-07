@@ -510,6 +510,68 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
         await plugin._render_checkin_card(self.event(), **self.arguments())
         self.assertEqual(plugin._draw_card.await_args.args[0]["avatar_url"], "")
 
+    async def test_avatar_timeout_falls_back_to_default_and_card_renders(self):
+        import asyncio
+        from astrbot_plugin_friend_card.checkin import artwork
+
+        plugin = self.plugin()
+
+        async def hang(*_args, **_kwargs):
+            await asyncio.sleep(10)
+
+        plugin.downloader.download.side_effect = hang
+        with patch.object(artwork, "AVATAR_TOTAL_TIMEOUT", 0.05), patch.object(
+            artwork.logger, "warning"
+        ) as warning:
+            result = await plugin._render_checkin_card(self.event(), **self.arguments())
+        self.assertEqual(result, "unused.jpg")
+        self.assertEqual(plugin._draw_card.await_args.args[0]["avatar_url"], "")
+        message = warning.call_args.args[0]
+        for field in ("avatar", "source_type=aiocqhttp", "reason=TimeoutError", "elapsed_ms="):
+            self.assertIn(field, message)
+
+    async def test_overall_card_timeout_still_applies(self):
+        import asyncio
+        from astrbot_plugin_friend_card.checkin import artwork
+
+        plugin = self.plugin()
+        async def hang(*_args):
+            await asyncio.sleep(10)
+
+        plugin._draw_card.side_effect = hang
+        real_timeout = asyncio.timeout
+        with patch.object(
+            artwork.asyncio, "timeout", side_effect=lambda _delay: real_timeout(0.05)
+        ):
+            with self.assertRaises(TimeoutError):
+                await plugin._render_checkin_card_with_fallback(
+                    self.event(), preferred_tier="极致", **self.arguments()
+                )
+
+    async def test_avatar_and_background_logs_are_distinct_and_complete(self):
+        from astrbot_plugin_friend_card.checkin import media
+
+        with tempfile.TemporaryDirectory() as tmp:
+            avatar = Path(tmp) / "avatar.png"
+            Image.new("RGB", (800, 600), "red").save(avatar)
+            background = Path(tmp) / "bg.png"
+            Image.new("RGB", (64, 32), "blue").save(background)
+            with patch.object(media.logger, "info") as avatar_log:
+                media.avatar_file_to_data_url(str(avatar), "discord")
+            with patch.object(checkin_card.logger, "info") as background_log:
+                _file_to_data_url(str(background), source_type="shop")
+        avatar_msg = avatar_log.call_args.args[0]
+        background_msg = background_log.call_args.args[0]
+        self.assertIn("avatar", avatar_msg)
+        self.assertNotIn("background", avatar_msg)
+        self.assertIn("background", background_msg)
+        self.assertNotIn("avatar", background_msg)
+        for field in ("source_type=", "original_size=", "original_bytes=", "elapsed_ms="):
+            self.assertIn(field, avatar_msg)
+            self.assertIn(field, background_msg)
+        self.assertIn("source_type=discord original_size=800x600", avatar_msg)
+        self.assertIn("source_type=shop original_size=64x32", background_msg)
+
     async def test_disabled_and_other_platform_do_not_download(self):
         plugin = self.plugin()
         await plugin._render_checkin_card(self.event("other"), **self.arguments())

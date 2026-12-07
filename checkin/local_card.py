@@ -14,7 +14,7 @@ NAVY, BLUE, MUTED = "#244b65", "#285e7c", "#53788e"
 
 def decode(value):
     with Image.open(BytesIO(base64.b64decode(value.split(",", 1)[1]))) as im:
-        return im.convert("RGBA")
+        return ImageOps.exif_transpose(im).convert("RGBA")
 
 
 def render_card(data, size):

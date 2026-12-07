@@ -2,25 +2,25 @@ from __future__ import annotations
 
 if "." in __package__:
     from ..tw_output import tw_output
-    from .media import cleanup
 else:  # Existing standalone imports used by upstream tests.
     from tw_output import tw_output
-    from checkin.media import cleanup
 
 import asyncio
 from pathlib import Path
+import time
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.core.star.star_tools import StarTools
+from yarl import URL
 
 from .card import (
     BackgroundEncodingError,
     CardBackground,
-    _file_to_data_url,
     build_checkin_card_data,
 )
 from .cache import is_valid_card_png
+from .media import AVATAR_MAX_EDGE, AVATAR_TOTAL_TIMEOUT, avatar_file_to_data_url, cleanup
 from .quality import (
     DEFAULT_CHECKIN_RENDER_TIER,
     CheckinRenderTier,
@@ -65,16 +65,23 @@ class CheckinArtworkMixin:
         )
         if source and self.downloader is not None:
             path = ""
+            started = time.perf_counter()
+            platform = event.get_platform_name()
             try:
-                path, _size = await self.downloader.download(
-                    source,
-                    timeout=self._cfg_float("request_timeout", 30.0, 5.0, 120.0),
-                )
-                avatar_url = await asyncio.to_thread(_file_to_data_url, path)
+                # Own deadline so a stuck avatar never eats the whole card budget.
+                async with asyncio.timeout(AVATAR_TOTAL_TIMEOUT):
+                    path, _size = await self.downloader.download(
+                        source,
+                        timeout=self._cfg_float("request_timeout", 30.0, 5.0, 120.0),
+                    )
+                    avatar_url = await asyncio.to_thread(
+                        avatar_file_to_data_url, path, platform
+                    )
             except Exception as exc:
                 logger.warning(
-                    f"{LOG_PREFIX} 签到头像获取失败，使用默认头像: "
-                    f"error_type={type(exc).__name__}"
+                    f"{LOG_PREFIX} avatar(頭像)失敗，降級為預設頭像: "
+                    f"source_type={platform} reason={type(exc).__name__} "
+                    f"elapsed_ms={(time.perf_counter() - started) * 1000:.1f}"
                 )
             finally:
                 cleanup(path)
@@ -314,7 +321,9 @@ class CheckinArtworkMixin:
             raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
             user = getattr(raw, "author", None) or getattr(raw, "user", None)
             avatar = getattr(user, "display_avatar", None)
-            return str(avatar.url) if avatar is not None else ""
+            if avatar is not None:
+                return str(URL(str(avatar.url)).update_query(size=AVATAR_MAX_EDGE))
+            return ""
         if platform == "aiocqhttp" and user_id.isdigit():
             return f"https://q1.qlogo.cn/g?b=qq&nk={user_id}&s=640"
         return ""

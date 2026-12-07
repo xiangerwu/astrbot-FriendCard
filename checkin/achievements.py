@@ -21,7 +21,7 @@ def achievement_image(achievement_id):
     from .card import _file_to_data_url
     if achievement_id not in {d["id"] for d in FRIEND_ACHIEVEMENTS}:
         return ""
-    return _file_to_data_url(str(Path(__file__).resolve().parents[1] / "assets" / "achievements" / f"{achievement_id}.webp"), max_edge=256)
+    return _file_to_data_url(str(Path(__file__).resolve().parents[1] / "assets" / "achievements" / f"{achievement_id}.webp"), max_edge=256, source_type="achievement")
 
 
 def streak_progress(row, adjustment, today):

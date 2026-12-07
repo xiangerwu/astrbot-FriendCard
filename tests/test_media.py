@@ -1,3 +1,4 @@
+import base64
 from io import BytesIO
 from pathlib import Path
 
@@ -53,6 +54,31 @@ def png_bytes() -> bytes:
     return stream.getvalue()
 
 
+@pytest.mark.parametrize(
+    ("size", "expected_size", "resize_count"),
+    [((512, 512), (512, 512), 0), ((600, 1200), (256, 512), 1)],
+)
+def test_avatar_inline_size(tmp_path, monkeypatch, size, expected_size, resize_count):
+    path = tmp_path / "avatar.img"
+    PILImage.new("RGB", size, color="navy").save(path, format="JPEG")
+    original_resize = PILImage.Image.thumbnail
+    calls = []
+
+    def track_thumbnail(image, *args, **kwargs):
+        calls.append(image.size)
+        return original_resize(image, *args, **kwargs)
+
+    monkeypatch.setattr(PILImage.Image, "thumbnail", track_thumbnail)
+    header, encoded = media.avatar_file_to_data_url(str(path)).split(",", 1)
+    payload = base64.b64decode(encoded)
+    assert len(calls) == resize_count
+    if resize_count == 0:
+        assert header == "data:image/jpeg;base64"
+        assert payload == path.read_bytes()
+    with PILImage.open(BytesIO(payload)) as image:
+        assert image.size == expected_size
+
+
 @pytest.mark.asyncio
 async def test_avatar_download_returns_verified_image_then_cleanup(tmp_path, monkeypatch):
     image = png_bytes()
@@ -88,3 +114,14 @@ async def test_invalid_avatar_image_is_removed(tmp_path, monkeypatch):
         assert list(tmp_path.iterdir()) == []
     finally:
         await downloader.close()
+
+
+def test_truncated_small_jpeg_avatar_raises_for_fallback(tmp_path):
+    buf = BytesIO()
+    PILImage.new("RGB", (128, 128), (12, 34, 56)).save(buf, format="JPEG")
+    truncated = buf.getvalue()[:-20]
+    path = tmp_path / "truncated.jpg"
+    path.write_bytes(truncated)
+
+    with pytest.raises(OSError):
+        media.avatar_file_to_data_url(str(path), source_type="discord")
