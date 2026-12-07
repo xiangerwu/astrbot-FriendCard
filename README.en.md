@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.8.15** adds six card tiers and a free seasonal Christmas background, with separate preview and purchase buttons. The AstrBot dashboard now includes the background catalog and farm management. This release also updates station upgrade prices and fixes persona integration for image-credit purchase notices. [Full changelog](CHANGELOG.md)
+**v0.9.0** makes the rice-factory status view strictly read-only without write locks, removes legacy theme previews, unused fonts, duplicate PNGs and redundant internal prose in favor of automated invariant tests (reducing the release archive to 4.73 MiB), alongside the six card tiers, seasonal Christmas card and AstrBot dashboard updates. [Full changelog](CHANGELOG.md)
