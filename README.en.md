@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.9.2** automatically claims pending factory rice into your daily check-in reward, switches factory runtime to a non-stacking 25-hour window per check-in, removes preservation and maintenance UI/actions, unifies user-facing rice/quality labels, and removes obsolete config options. [Full changelog](CHANGELOG.md)
+**v0.9.3** fixes the migration tests after the repository move. Check-in and reward rules are unchanged. [Full changelog](CHANGELOG.md)

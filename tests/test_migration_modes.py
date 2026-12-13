@@ -44,7 +44,12 @@ def test_unknown_external_provider_does_not_fall_back():
 
 def test_retired_plugin_disables_only_its_checkin_handlers(monkeypatch):
     from astrbot.core.star.star_handler import star_handlers_registry
-    old_main = Path(__file__).resolve().parents[2] / "private_plugins/astrbot_plugin_get_px/main.py"
+    workspace = Path(__file__).resolve().parents[2]
+    if workspace.name == "projects":
+        workspace = workspace.parent
+    old_main = workspace / "private_plugins/astrbot_plugin_get_px/main.py"
+    if not old_main.parent.exists():
+        pytest.skip("Retired astrbot_plugin_get_px checkout is absent")
     tree = ast.parse(old_main.read_text(encoding="utf-8"))
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "GetPxPlugin")
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_disable_retired_checkin_handlers")
