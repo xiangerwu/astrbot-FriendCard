@@ -448,7 +448,7 @@ class CheckinCommandMixin:
             f"今日: {'已签到' if signed_today else '未签到'}",
             f"累计签到: {profile.total_days} 天",
             f"连续签到: {effective_streak} 天",
-            f"金币: {profile.coins}",
+            f"白飯: {profile.coins}",
             f"签到主题: {get_checkin_theme(current_theme_id).name}",
             f"好感度: {profile.affection:.2f}（{affection_level(profile.affection)['name']}）",
             f"好感度加持: {boost_status_text(profile, today)}",

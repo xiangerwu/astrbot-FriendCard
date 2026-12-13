@@ -388,6 +388,15 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, "card.jpg")
         self.assertEqual(plugin._draw_card.await_args.args[1], (4004, 1229))
 
+    def test_legacy_ultimate_tier(self):
+        from astrbot_plugin_friend_card.checkin.quality import (
+            normalize_checkin_render_tier,
+            validate_checkin_render_tier,
+        )
+
+        self.assertEqual(normalize_checkin_render_tier("極致"), "極致")
+        self.assertEqual(validate_checkin_render_tier("極致"), "極致")
+
     def test_render_tier_changes_the_daily_cache_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             plugin = object.__new__(FriendCardPlugin)
@@ -408,7 +417,7 @@ class CheckinCardRenderQualityTest(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(), render_tier="省流量", **kwargs
             )
             quality_98 = plugin._checkin_card_cache_key(
-                SimpleNamespace(), render_tier="极致", **kwargs
+                SimpleNamespace(), render_tier="極致", **kwargs
             )
 
             self.assertNotEqual(quality_80, quality_98)
@@ -545,7 +554,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(TimeoutError):
                 await plugin._render_checkin_card_with_fallback(
-                    self.event(), preferred_tier="极致", **self.arguments()
+                    self.event(), preferred_tier="極致", **self.arguments()
                 )
 
     async def test_avatar_and_background_logs_are_distinct_and_complete(self):
@@ -621,7 +630,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "all check-in"):
                     await plugin._render_checkin_card_with_fallback(
                         self.event(),
-                        preferred_tier="极致",
+                        preferred_tier="極致",
                         **self.arguments(),
                     )
                 self.assertEqual(build.call_count, 1)
@@ -634,7 +643,7 @@ class CheckinInlineResourcesTest(unittest.IsolatedAsyncioTestCase):
         cache = SimpleNamespace(store=AsyncMock(return_value="cached.jpg"))
         result, _tier = await plugin._render_checkin_card_with_fallback(
             self.event(),
-            preferred_tier="极致",
+            preferred_tier="極致",
             cache=cache,
             **self.arguments(),
         )

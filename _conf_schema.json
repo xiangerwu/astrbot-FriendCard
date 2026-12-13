@@ -98,7 +98,7 @@
         "options": [
           "省流量",
           "清晰",
-          "极致"
+          "極致"
         ],
         "obvious_hint": true,
         "hint": "省流量=3080×945，清晰=4004×1229，極致=5544×1701；正反面各1500×945，中間80px透明間距，依檔位等比例放大。"
@@ -237,17 +237,6 @@
         "type": "string",
         "default": "2026-12-31",
         "hint": "YYYY-12-31，例如 2026-12-31。該年 12 月 1 日至 31 日免費提供，依通用時區於隔年 1 月 1 日零時收回。不會自動於下一年重新發放。"
-      },
-      "checkin_theme_cost": {
-        "description": "非預設主題價格",
-        "type": "int",
-        "default": 1500,
-        "slider": {
-          "min": 0,
-          "max": 5000,
-          "step": 100
-        },
-        "hint": "價格單位為白飯。設為 0 時可免費購買；預設主題一律免費。"
       },
       "checkin_affection_product_enabled": {
         "description": "上架白飯換好感度",

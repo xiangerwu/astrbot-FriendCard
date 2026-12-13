@@ -12,7 +12,7 @@ async def test_add_coins_refunds_spent_coins(tmp_path):
     assert spent.success
     refunded = await store.add_coins(user_id="10001", amount=10)
     assert refunded.success
-    assert refunded.message == "金币已退回"
+    assert refunded.message == "白飯已退回"
     assert refunded.cost == 10
     assert (await store.get_profile("10001")).coins == before
 

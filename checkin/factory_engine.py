@@ -2,6 +2,7 @@
 from datetime import datetime, time, timedelta
 
 DAY = 86_400
+ACTIVE_DURATION = 25 * 3600
 STATIONS = ("農田", "運輸列車", "乾燥穀倉", "3 噸半", "碾米廠", "肥魚貨運", "冷凍艙", "輸送帶", "食品加工廠")
 FIRST_UPGRADE_PRICES = (10, 9, 10, 8, 12, 9, 11, 7, 13)
 ACRES = (0, 1, 2, 3, 4, 6, 8)
@@ -19,7 +20,7 @@ def new_state(now):
                   "milled": [0] * 3, "frozen": [0] * 3, "kitchen": [0] * 3},
         "work": [0] * 9, "loss_progress": [0] * 9, "cook_loss": [0] * 3,
         "pot_quarters": 0, "pending": 0, "claimed": 0, "day_output": 0,
-        "maintained_until": 0, "preserved": False,
+        "preserved": False,
     }
 
 
@@ -29,12 +30,8 @@ def upgrade_cost(station, current_level):
     return 5 if current_level == 0 else FIRST_UPGRADE_PRICES[station] * current_level ** 2
 
 
-def maintenance_cost(state):
-    return 0
-
-
 def preservation_cost(state):
-    return max(1, state["levels"][8])
+    return 0
 
 
 def claim_fee(cumulative_gross):
@@ -50,8 +47,7 @@ def station_rates(state):
 
 def daily_production(state):
     """Gross full-day capacity for this active line, excluding fees and carry-in stock."""
-    if (state["last"] >= state["active_until"]
-            or (maintenance_cost(state) and state["last"] >= state["maintained_until"])):
+    if state["last"] >= state["active_until"]:
         return 0
     field, train, silo, truck, mill, fish, cold, belt, cook = station_rates(state)
     if not cold:
@@ -79,9 +75,8 @@ def _flow(state, until):
     rates = station_rates(state)
     recipe = state["recipe"]
     kg = RECIPES[recipe][0]
-    powered = state["last"] < state["maintained_until"] or not maintenance_cost(state)
     while state["last"] < until:
-        cooking = powered and levels[8] and state["pending"] < 100 * levels[8]
+        cooking = levels[8] and state["pending"] < 100 * levels[8]
         while cooking and state["pot_quarters"] < 4 and any(stock["kitchen"]):
             kind = _next_kind(stock["kitchen"])
             stock["kitchen"][kind] -= 1
@@ -89,7 +84,7 @@ def _flow(state, until):
             state["pot_quarters"] += quarters * _delivered(state["cook_loss"], kind, loss)
         # Each elapsed second accrues work only for stations able to run at its start.
         running = [
-            state["last"] < state["active_until"] and stock["field"] < 40 * levels[0],
+            stock["field"] < 40 * levels[0],
             stock["field"] and stock["wet"] + stock["dry"] + 20 <= 800 * levels[2],
             stock["wet"],
             stock["dry"] and stock["grain"] < 700 * levels[4],
@@ -102,7 +97,7 @@ def _flow(state, until):
         step = until - state["last"]
         active = []
         for i, rate in enumerate(rates):
-            if rate and running[i] and (i == 0 or powered):
+            if rate and running[i]:
                 active.append(i)
                 step = min(step, (DAY - work[i] + rate - 1) // rate)
         for i in reversed(active):
@@ -151,26 +146,20 @@ def _midnight(state):
         lost = min(stock["milled"][kind], spoil)
         stock["milled"][kind] -= lost
         spoil -= lost
-    if state["pending"] >= 10 and not state["preserved"]:
-        state["pending"] = max(0, state["pending"] - 2 * levels[8])
     state.update(claimed=0, day_output=0, preserved=False,
                  loss_progress=[0] * 9, cook_loss=[0] * 3)
 
 
 def advance(state, now, timezone):
     """Replay completed work, then midnight, before any operation at that instant."""
-    if "maintained_until" not in state:
-        # Older payments covered the rest of the local day; their purchase time was not saved.
-        day = datetime.fromtimestamp(state["last"], timezone).date()
-        midnight = datetime.combine(day + timedelta(days=1), time.min, timezone)
-        state["maintained_until"] = int(midnight.timestamp()) if state.pop("maintained", False) else 0
     while state["last"] < now:
         day = datetime.fromtimestamp(state["last"], timezone).date()
         midnight = int(datetime.combine(day + timedelta(days=1), time.min, timezone).timestamp())
         until = min(now, midnight)
-        for expiry in (state["active_until"], state["maintained_until"]):
-            if state["last"] < expiry < until:
-                until = expiry
-        _flow(state, until)
+        if state["last"] < state["active_until"]:
+            until = min(until, state["active_until"])
+            _flow(state, until)
+        else:
+            state["last"] = until
         if until == midnight:
             _midnight(state)

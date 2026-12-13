@@ -197,7 +197,7 @@ class RecordStoreMixin:
                         success=False,
                         profile=profile,
                         cost=cost,
-                        message=f"金币不足，需要 {cost}，当前只有 {profile.coins}。",
+                        message=f"白飯不足，需要 {cost}，当前只有 {profile.coins}。",
                     )
                 remaining = profile.coins - cost
                 conn.execute(
@@ -216,7 +216,7 @@ class RecordStoreMixin:
         )
 
     async def add_coins(self, *, user_id: str, amount: int) -> CoinSpendResult:
-        """退回金币，用于跨插件发放失败后的补偿。"""
+        """退回白飯，用于跨插件发放失败后的补偿。"""
         if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
             raise ValueError("coin amount must be a positive integer")
         async with self._lock:
@@ -260,7 +260,7 @@ class RecordStoreMixin:
             success=True,
             profile=self._row_to_profile(row),
             cost=amount,
-            message="金币已退回",
+            message="白飯已退回",
         )
 
     async def get_omnidraw_quota_purchased(
@@ -488,6 +488,7 @@ class RecordStoreMixin:
                 total_days = profile.total_days + 1
                 boost_active = is_boost_active(profile, date_key)
                 base_coins, bonus_coins, coins_reward, base_affection, bonus_affection, affection_reward = self.daily_reward(user_id, date_key, streak_days, boost_active)
+                coins_reward += self._activate_factory(conn, user_id, now)
                 new_coins = profile.coins + coins_reward
                 new_affection = round(profile.affection + affection_reward, 2)
                 if self.favour_bridge:
@@ -558,7 +559,6 @@ class RecordStoreMixin:
                     """,
                     (date_key, user_id),
                 ).fetchone()
-                self._activate_factory(conn, user_id, now)
                 self._checkin_badge_order(conn, updated_row, today, new_affection)
                 conn.commit()
             except Exception:
@@ -582,7 +582,7 @@ class RecordStoreMixin:
                 profile=profile,
                 days=days,
                 cost=cost,
-                message=f"金币不足，需要 {cost}，当前只有 {profile.coins}。",
+                message=f"白飯不足，需要 {cost}，当前只有 {profile.coins}。",
             )
 
         today = date.fromisoformat(date_key)
@@ -627,7 +627,7 @@ class RecordStoreMixin:
         updated = self._get_or_create_profile_sync(user_id)
         start_label = "今天" if start_date == today else start_date.isoformat()
         message = (
-            f"购买成功，消耗 {cost} 金币。好感度双倍加持从 {start_label} "
+            f"购买成功，消耗 {cost} 白飯。好感度双倍加持从 {start_label} "
             f"生效，到 {until_date.isoformat()} 结束。"
         )
         return BoostPurchaseResult(True, updated, days, cost, message)

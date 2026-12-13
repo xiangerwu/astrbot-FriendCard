@@ -4,11 +4,13 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from astrbot_plugin_friend_card.checkin.factory_engine import (
+    ACTIVE_DURATION,
     DAY,
     advance,
     claim_fee,
     daily_production,
     new_state,
+    preservation_cost,
     upgrade_cost,
 )
 
@@ -23,15 +25,15 @@ def test_two_day_production_from_empty_factory():
     ]:
         state = new_state(START)
         state.update(levels=[level] * 9, recipe=recipe,
-                     active_until=START + DAY, maintained_until=START + DAY)
+                     active_until=START + DAY)
         advance(state, START + DAY - 1, TZ)
         assert state["pending"] == first
         state["pending"] = 0
         advance(state, START + DAY, TZ)
-        state.update(active_until=START + 2 * DAY, maintained_until=START + 2 * DAY)
+        state["active_until"] = START + 2 * DAY
         advance(state, START + 2 * DAY - 1, TZ)
         assert state["pending"] == steady
-        assert steady - claim_fee(steady) - (level - 1) == (1, 3, 10, 22, 43, 83)[level - 1]
+        assert steady - claim_fee(steady) == (1, 4, 12, 25, 47, 88)[level - 1]
 
 
 def test_offline_matches_repeated_views_through_expiry_and_midnights():
@@ -60,6 +62,8 @@ def test_transport_clock_full_storage_and_cold_chain():
     state.update(levels=[1] * 9, active_until=0)
     advance(state, START + DAY // 4, TZ)
     assert state["work"] == [0] * 9
+    state["active_until"] = START + DAY
+    state["levels"][0] = 0
     state["stock"]["field"] = 9
     advance(state, START + DAY // 2, TZ)
     assert state["stock"]["field"] == 7 and state["work"][1] == DAY // 2
@@ -71,7 +75,7 @@ def test_transport_clock_full_storage_and_cold_chain():
     assert state["stock"]["milled"][0] >= 8
 
 
-def test_pending_fee_one_night_only_and_estimated_capacity():
+def test_legacy_preserved_flag_and_estimated_capacity():
     state = new_state(START)
     state.update(levels=[1] * 9, pending=10, preserved=True, active_until=START + DAY)
     assert daily_production(state) == 1
@@ -82,40 +86,44 @@ def test_pending_fee_one_night_only_and_estimated_capacity():
     advance(state, START + DAY, TZ)
     assert state["pending"] == 99 and not state["preserved"]
     advance(state, START + 2 * DAY, TZ)
-    assert state["pending"] == 87 and daily_production(state) == 0
+    assert state["pending"] == 99 and daily_production(state) == 0
 
 
 def test_recipe_switch_preserves_kind_until_cooked():
     state = new_state(START)
-    state.update(levels=[6] * 9, maintained_until=START + DAY + 197, recipe=2)
+    state.update(levels=[0] + [6] * 8, active_until=START + DAY, recipe=2)
     state["stock"]["milled"] = [10, 0, 0]
     advance(state, START + DAY - 1, TZ)
     assert state["pending"] == 8
     assert state["pot_quarters"] == 0
 
 
-def test_maintenance_runs_through_midnight_and_stops_at_expiry():
-    payment = START + DAY - 60
-    expiry = payment + DAY
-    def cook():
-        state = new_state(payment)
-        state.update(levels=[0] * 8 + [2], maintained_until=expiry, pot_quarters=40)
-        return state
-    once, split = cook(), cook()
-    advance(once, expiry + DAY, TZ)
-    advance(split, START + DAY, TZ)
-    assert split["maintained_until"] == expiry
-    advance(split, expiry, TZ)
-    assert split["pending"] == 4 and split["work"][8] == 0
-    advance(split, expiry + DAY, TZ)
-    assert once == split and once["pending"] == 8
+def test_checkin_stops_entire_line_after_25_hours():
+    assert ACTIVE_DURATION == 90_000
+    expiry = START + ACTIVE_DURATION
+    state = new_state(START)
+    state.update(levels=[6] * 9, active_until=expiry, maintained=True,
+                 maintained_until=expiry + DAY)
+    offline = copy.deepcopy(state)
+    advance(state, expiry - 1, TZ)
+    assert daily_production(state) > 0
+    advance(state, expiry, TZ)
+    assert daily_production(state) == 0 and state["pending"] > 0
+    stopped = copy.deepcopy(state)
+    advance(state, expiry + 3600, TZ)
+    advance(offline, expiry + 3600, TZ)
+    assert state == offline == dict(stopped, last=expiry + 3600)
+    state["active_until"] = state["last"] + ACTIVE_DURATION
+    advance(state, state["last"] + 3600, TZ)
+    assert state["pending"] > stopped["pending"]
 
 
-def test_unpaid_midnight_threshold_applies_before_deduction():
+def test_pending_rice_survives_midnight_without_charge():
     for level in range(1, 7):
         for bowls in (0, 8, 9, 10, 11):
             state = new_state(START)
             state["levels"][8] = level
             state["pending"] = bowls
             advance(state, START + DAY, TZ)
-            assert state["pending"] == (bowls if bowls < 10 else max(0, bowls - 2 * level))
+            assert state["pending"] == bowls
+            assert preservation_cost(state) == 0

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 CHECKIN_RENDER_TIER_ECONOMY = "省流量"
 CHECKIN_RENDER_TIER_CLEAR = "清晰"
-CHECKIN_RENDER_TIER_ULTIMATE = "极致"
+CHECKIN_RENDER_TIER_ULTIMATE = "極致"
 DEFAULT_CHECKIN_RENDER_TIER = CHECKIN_RENDER_TIER_ECONOMY
 CHECKIN_JPEG_QUALITY = 85
 
@@ -40,6 +40,7 @@ CHECKIN_RENDER_TIERS: dict[str, CheckinRenderTier] = {
 }
 
 _TIER_ALIASES = {
+    "极致": CHECKIN_RENDER_TIER_ULTIMATE,
     "economy": CHECKIN_RENDER_TIER_ECONOMY,
     "low": CHECKIN_RENDER_TIER_ECONOMY,
     "normal": CHECKIN_RENDER_TIER_ECONOMY,
@@ -65,6 +66,8 @@ def normalize_checkin_render_tier(value: object) -> str:
 
 def validate_checkin_render_tier(value: object) -> str:
     raw = str(value or "").strip()
+    if raw == "极致":
+        return CHECKIN_RENDER_TIER_ULTIMATE
     if raw not in CHECKIN_RENDER_TIERS:
         raise ValueError(f"invalid check-in render tier: {raw!r}")
     return raw

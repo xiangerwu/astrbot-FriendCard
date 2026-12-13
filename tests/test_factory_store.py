@@ -120,7 +120,51 @@ async def test_factory_wallet_restart_and_receipts(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_factory_upgrades_maintenance_and_freshness(tmp_path):
+async def test_checkin_claims_once_and_shares_daily_limit_with_manual_claims(tmp_path):
+    store = CheckinStore(tmp_path)
+    now = datetime.fromisoformat("2026-12-05T10:00:00+08:00")
+    store.now_iso = lambda: now.isoformat()
+    store.today_key = lambda: now.date().isoformat()
+    player = dict(user_id="u", username="農夫", bot_name="鯨")
+    first = await store.checkin(**player)
+    assert first.record.coins_reward == first.record.base_coins + first.record.bonus_coins
+    with sqlite3.connect(store._db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM friend_card_factories").fetchone()[0] == 0
+
+    field = await store.factory_action("u", "field", "buy", 0)
+    assert field["active_until"] == int(now.timestamp()) + 90_000
+    now += timedelta(days=1)
+    with sqlite3.connect(store._db_path) as conn:
+        conn.execute("UPDATE friend_card_factories SET state=json_set(state, '$.pending', 53)")
+    manual = await store.factory_action("u", "early", "claim", 30)
+    assert manual["fee"] == 1
+    result = await store.checkin(**player)
+    record = result.record
+    base, bonus = store.daily_reward("u", store.today_key(), 2, False)[:2]
+    assert (record.base_coins, record.bonus_coins) == (base, bonus)
+    assert record.coins_reward == base + bonus + 21
+    assert record.total_coins_after == result.profile.coins == manual["coins"] + record.coins_reward
+    state = await store.factory_status("u")
+    assert (state["pending"], state["claimed"]) == (0, 53)
+    assert state["active_until"] == int(now.timestamp()) + 90_000
+
+    with sqlite3.connect(store._db_path) as conn:
+        conn.execute("UPDATE friend_card_factories SET state=json_set(state, '$.pending', 150)")
+    repeat = await store.checkin(**player)
+    assert repeat.duplicate and repeat.record == record
+    assert await store.find_coins("u") == record.total_coins_after
+    late = await store.factory_action("u", "late", "claim")
+    assert (late["gross"], late["fee"], late["pending"]) == (47, 9, 103)
+
+    now += timedelta(days=1)
+    tomorrow = (await store.checkin(**player)).record
+    assert tomorrow.coins_reward == tomorrow.base_coins + tomorrow.bonus_coins + 88
+    state = await store.factory_status("u")
+    assert (state["claimed"], state["pending"]) == (100, 3)
+
+
+@pytest.mark.asyncio
+async def test_factory_upgrades_ignore_legacy_preservation(tmp_path):
     store = CheckinStore(tmp_path)
     now = datetime.fromisoformat("2026-12-05T23:00:00+08:00")
     store.now_iso = lambda: now.isoformat()
@@ -133,18 +177,21 @@ async def test_factory_upgrades_maintenance_and_freshness(tmp_path):
     await buy("field2", "upgrade", 0, expected_level=1)
     with pytest.raises(ValueError, match="等級已更新"):
         await buy("bad-level", "upgrade", 0, expected_level=1)
-    with pytest.raises(ValueError, match="無須再繳"):
+    with pytest.raises(ValueError, match="未知的工廠操作"):
         await buy("power", "maintain")
-    assert (await buy("ice", "preserve"))["preserved"]
-    with pytest.raises(ValueError, match="已經保鮮"):
-        await buy("again", "preserve")
     before = await store.find_coins("p")
+    with pytest.raises(ValueError, match="未知的工廠操作"):
+        await buy("ice", "preserve")
+    assert await store.find_coins("p") == before
+    with sqlite3.connect(store._db_path) as conn:
+        conn.execute("UPDATE friend_card_factories SET state=json_set(state, '$.preserved', json('true')) "
+                     "WHERE user_id='p'")
     with pytest.raises(ValueError, match="價格已更新"):
         await buy("bad-price", "upgrade", 8, expected_price=10)
-    upgraded = await buy("cook2", "upgrade", 8, expected_price=14)
-    assert upgraded["coins"] == before - 14
+    upgraded = await buy("cook2", "upgrade", 8, expected_price=13)
+    assert upgraded["coins"] == before - 13
     with pytest.raises(ValueError, match="解鎖"):
         await buy("recipe", "recipe", 1)
     now += timedelta(hours=1)
     result = await store.factory_status("p")
-    assert not result["preserved"] and result["maintenance_cost"] == 0
+    assert not result["preserved"]

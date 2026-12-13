@@ -74,25 +74,9 @@ def test_shop_catalog_has_stable_ids_and_categories() -> None:
     assert "background:refresh" not in by_id
     assert (
         by_id["theme:blue"].render_line()
-        == "签到主题 购买 01 - 浅蓝，1500 金币"
+        == "签到主题 购买 01 - 浅蓝，1500 白飯"
     )
     assert by_id["theme:default"].price_label == "免费"
-
-    custom_items = build_checkin_shop_items(theme_cost=900)
-    custom_by_id = {item.item_id: item for item in custom_items}
-    assert custom_by_id["theme:blue"].price == 900
-    assert custom_by_id["theme:default"].price_label == "免费"
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -103,7 +87,6 @@ async def test_theme_shop_purchase_and_switch_commands() -> None:
         plugin.config = {
             "checkin_enabled": True,
             "checkin_background_refresh_cost": 5,
-            "checkin_theme_cost": 900,
         }
         event = FakeEvent()
         await plugin.checkin_store.checkin(
@@ -113,20 +96,20 @@ async def test_theme_shop_purchase_and_switch_commands() -> None:
 
         shop = plugin._build_checkin_shop()
         assert "刷新背景" not in shop
-        assert "签到主题 购买 01 - 浅蓝，900 金币" in shop
+        assert "签到主题 购买 01 - 浅蓝，1500 白飯" in shop
 
         purchased = await plugin._handle_buy_checkin_theme(event, "01")
         assert "购买成功" in purchased
         assert "浅蓝" in purchased
         profile = await plugin.checkin_store.get_profile("10001")
-        assert profile.coins == 1100
+        assert profile.coins == 500
         with closing(sqlite3.connect(plugin.checkin_store._db_path)) as conn:
             price_paid = conn.execute(
                 "SELECT price_paid FROM checkin_user_themes "
                 "WHERE user_id = ? AND theme_id = ?",
                 ("10001", "blue"),
             ).fetchone()[0]
-        assert price_paid == 900
+        assert price_paid == 1500
         themes = await plugin._handle_checkin_themes(event)
         assert "[当前] 01 · 浅蓝" in themes
 
@@ -193,7 +176,7 @@ async def test_quota_product_shown_when_bridge_available() -> None:
         }
         plugin._omnidraw_bridge = _FakeBridge()
         shop = plugin._build_checkin_shop()
-        assert "签到商店 生图 [张数] - 生图额度（每张），75 金币" in shop
+        assert "签到商店 生图 [张数] - 生图额度（每张），75 白飯" in shop
 
 
 @pytest.mark.asyncio
@@ -306,61 +289,6 @@ async def test_quota_purchase_free_cost_grant_failure_does_not_refund() -> None:
         assert any("發放失敗" in str(item) for item in outputs)
         assert not any("退回" in str(item) for item in outputs)
         assert (await plugin.checkin_store.get_profile("10001")).coins == 200
-
-
-@pytest.mark.asyncio
-async def test_free_configured_theme_is_unlocked_without_deducting_coins() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        plugin = make_plugin(tmp)
-        plugin.config = {"checkin_theme_cost": 0}
-        event = FakeEvent()
-
-        purchased = await plugin._handle_buy_checkin_theme(event, "01")
-
-        assert "购买成功，消耗 0 金币" in purchased
-        profile = await plugin.checkin_store.get_profile("10001")
-        assert profile.coins == 0
-        assert await plugin.checkin_store.list_owned_theme_ids("10001") == (
-            "default",
-            "blue",
-        )
-        with closing(sqlite3.connect(plugin.checkin_store._db_path)) as conn:
-            price_paid = conn.execute(
-                "SELECT price_paid FROM checkin_user_themes "
-                "WHERE user_id = ? AND theme_id = ?",
-                ("10001", "blue"),
-            ).fetchone()[0]
-        assert price_paid == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"checkin_theme_cost": -1},
-        {"checkin_theme_cost": 5001},
-        {"checkin_theme_cost": "invalid"},
-        {"checkin_theme_cost": True},
-        {"checkin_theme_cost": False},
-        {"checkin_theme_cost": 1.5},
-        {"checkin_theme_cost": 900.0},
-    ],
-)
-async def test_invalid_theme_cost_config_falls_back_to_default(config: dict) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        plugin = make_plugin(tmp)
-        plugin.config = config
-        event = FakeEvent()
-        await plugin.checkin_store.get_profile("10001")
-        set_user_coins(plugin, 2000)
-
-        assert "浅蓝，1500 金币" in plugin._build_checkin_shop()
-        purchased = await plugin._handle_buy_checkin_theme(event, "01")
-
-        assert "购买成功，消耗 1500 金币" in purchased
-        profile = await plugin.checkin_store.get_profile("10001")
-        assert profile.coins == 500
 
 
 @pytest.mark.asyncio

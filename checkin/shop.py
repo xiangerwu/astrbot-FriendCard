@@ -37,7 +37,7 @@ class CheckinShopItem:
 
     @property
     def price_label(self) -> str:
-        return "免费" if self.price <= 0 else f"{self.price} 金币"
+        return "免费" if self.price <= 0 else f"{self.price} 白飯"
 
     def render_line(self) -> str:
         detail = f"{self.name}，" if self.name else ""
@@ -45,7 +45,6 @@ class CheckinShopItem:
 
 
 def build_checkin_shop_items(
-    theme_cost: int = 1500,
     quota_item: CheckinShopItem | None = None,
 ) -> tuple[CheckinShopItem, ...]:
     """Build the current catalog; add future products in this one registry."""
@@ -65,11 +64,7 @@ def build_checkin_shop_items(
             category="theme",
             command=f"签到主题 购买 {theme.code}",
             name=theme.name,
-            price=(
-                0
-                if theme.theme_id == DEFAULT_CHECKIN_THEME_ID
-                else max(0, int(theme_cost))
-            ),
+            price=theme.price,
         )
         for theme in CHECKIN_THEMES.values()
         if theme.enabled
@@ -111,7 +106,7 @@ class CheckinShopMixin:
             )
             yield event.plain_result(tw_output("购买失败，请稍后再试"))
             return
-        lines = [purchase.message, f"当前金币: {purchase.profile.coins}"]
+        lines = [purchase.message, f"当前白飯: {purchase.profile.coins}"]
         if purchase.success:
             lines.append(
                 f"好感度加持: {boost_status_text(purchase.profile, self.checkin_store.today_key())}"
@@ -212,12 +207,12 @@ class CheckinShopMixin:
                         user_id=user_id, amount=cost
                     )
                     logger.warning(
-                        f"{LOG_PREFIX} 生图额度发放失败，金币已退回: "
+                        f"{LOG_PREFIX} 生图额度发放失败，白飯已退回: "
                         f"user_id={user_id} cost={cost} reason={granted.message or 'unknown'}"
                     )
                     yield event.plain_result(
                         tw_output(f"生图额度发放失败（{granted.message or '未知原因'}），"
-                        f"{refund.cost} 金币已退回，当前金币 {refund.profile.coins}。")
+                        f"{refund.cost} 白飯已退回，当前白飯 {refund.profile.coins}。")
                     )
                 except Exception as exc:
                     logger.error(
@@ -227,7 +222,7 @@ class CheckinShopMixin:
                     )
                     yield event.plain_result(
                         tw_output(f"生图额度发放失败（{granted.message or '未知原因'}），"
-                        f"金币退款异常，请联系管理员核对（需退 {cost} 金币）。")
+                        f"白飯退款异常，请联系管理员核对（需退 {cost} 白飯）。")
                     )
             else:
                 logger.warning(
@@ -243,24 +238,21 @@ class CheckinShopMixin:
         )
         yield event.plain_result(
             tw_output(f"{granted.message}\n"
-            f"当前金币: {spend.profile.coins}\n"
+            f"当前白飯: {spend.profile.coins}\n"
             f"今日剩余生图额度: {granted.remaining} 张（当日有效）")
         )
 
     def _build_checkin_shop(self) -> str:
-        theme_cost = self._cfg_int("checkin_theme_cost", 1500, 0, 5000)
         lines = [
             "签到商店",
-            "金币可购买好感度加持、解锁签到主题。",
+            "白飯可购买好感度加持、解锁签到主题。",
         ]
         if self._cfg_bool("checkin_affection_product_enabled", False):
             price = self._cfg_int("checkin_affection_price", 200, 1, 1_000_000)
             lines.append(f"簽到商店 好感 - 好感度 +1（每日限買 20 點，購買後最多 300 點），150 以下 {price} 白飯，超過 150 收 1000、200 起收 1500、250 起收 3000")
         lines.extend(
             item.render_line()
-            for item in build_checkin_shop_items(
-                theme_cost, self._omnidraw_quota_item()
-            )
+            for item in build_checkin_shop_items(self._omnidraw_quota_item())
         )
         lines.append(
             "使用“签到主题 查看 <编号>”预览，"
@@ -327,12 +319,10 @@ class CheckinShopMixin:
         if theme.theme_id == DEFAULT_CHECKIN_THEME_ID:
             return await self._handle_select_checkin_theme(event, theme.theme_id)
         user_id = str(event.get_sender_id() or "")
-        theme_cost = self._cfg_int("checkin_theme_cost", 1500, 0, 5000)
         try:
             purchase = await self.checkin_store.purchase_theme(
                 user_id=user_id,
                 theme_id=theme.theme_id,
-                cost=theme_cost,
             )
         except Exception as exc:
             logger.warning(
@@ -344,7 +334,7 @@ class CheckinShopMixin:
             [
                 purchase.message,
                 f"主题: {theme.name}",
-                f"当前金币: {purchase.profile.coins}",
+                f"当前白飯: {purchase.profile.coins}",
                 "今天已经签到时，可重新发送“签到”查看新主题。",
             ]
         )

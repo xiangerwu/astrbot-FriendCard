@@ -39,9 +39,9 @@ Servers with the image-generation quota integration can also sell a same-day ima
 
 ![Daily check-in, achievements and rice](assets/friend-card-release.webp)
 
-Select **農田** in the Discord menu, then select a station to buy or upgrade it. Each station costs 5 bowls to build. A complete nine-station production line costs 45 bowls. Choose a rice variety at the mill and use the dashboard to claim rice, pay for maintenance or preserve tonight’s stock.
+Select **農田** in the Discord menu, then select a station to buy or upgrade it. Each station costs 5 bowls to build. A complete nine-station production line costs 45 bowls. Choose a rice variety at the mill.
 
-Each daily check-in activates the field for 24 hours. The factory has its own daily claim limit of 100 bowls, separate from check-in rewards. [Factory handbook (中文)](docs/user/rice-factory.md)
+Your first check-in each day automatically adds pending factory rice to your reward after fees. The entire production line runs for 25 hours from that check-in. Unused time does not stack. Once time runs out, all stations stop until your next check-in. You can still claim additional output manually from the dashboard later the same day. Auto and manual claims share a daily limit of 100 bowls (before fees), and unclaimed rice carries over overnight with no spoilage. [Factory handbook (中文)](docs/user/rice-factory.md)
 
 ## Documentation and license
 
@@ -51,4 +51,4 @@ The check-in and shop features are based on [astrbot_plugin_get_px](https://gith
 
 ## Release notes
 
-**v0.9.1** restores quadratic rice-factory upgrade pricing, waives equipment maintenance fees, adds a fee-free claim button alongside full claim, and optimizes avatar fetching (512 px), single-pass resizing, 15 s fallback timeout, and media logging. [Full changelog](CHANGELOG.md)
+**v0.9.2** automatically claims pending factory rice into your daily check-in reward, switches factory runtime to a non-stacking 25-hour window per check-in, removes preservation and maintenance UI/actions, unifies user-facing rice/quality labels, and removes obsolete config options. [Full changelog](CHANGELOG.md)

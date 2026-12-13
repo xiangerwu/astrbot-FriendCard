@@ -15,20 +15,11 @@ def _upgrade_price(state, station):
     level = state["levels"][station]
     if level >= 6:
         return None
-    upgraded = {**state, "levels": state["levels"].copy()}
-    upgraded["levels"][station] += 1
-    price = engine.upgrade_cost(station, level)
-    if state["maintained_until"] > state["last"]:
-        price += engine.maintenance_cost(upgraded) - engine.maintenance_cost(state)
-    if state["preserved"]:
-        price += engine.preservation_cost(upgraded) - engine.preservation_cost(state)
-    return price
+    return engine.upgrade_cost(station, level)
 
 
 def _view(state, coins):
     return {**state, "coins": coins, "daily_production": engine.daily_production(state),
-            "maintenance_cost": engine.maintenance_cost(state),
-            "maintained": state["maintained_until"] > state["last"],
             "preservation_cost": engine.preservation_cost(state),
             "upgrade_prices": [_upgrade_price(state, i) for i in range(len(engine.STATIONS))]}
 
@@ -78,9 +69,14 @@ class FactoryStoreMixin:
     def _activate_factory(self, conn, uid, instant):
         now = _epoch(instant)
         state = self._load_factory(conn, uid, now)
-        if state is not None:
-            state["active_until"] = max(state["active_until"], now + 86400)
-            self._save_factory(conn, uid, state)
+        if state is None:
+            return 0
+        net = 0
+        if state["pending"] > 0 and state["claimed"] < 100:
+            net, _ = self._apply_factory_action(state, "claim", None, None)
+        state["active_until"] = now + engine.ACTIVE_DURATION
+        self._save_factory(conn, uid, state)
+        return net
 
     def _factory_card_rate(self, uid):
         # The card shows today's sustainable rate. Inventories do not affect this value.
@@ -90,8 +86,6 @@ class FactoryStoreMixin:
             return 0
         state = json.loads(row["state"])
         now = datetime.fromisoformat(self.now_iso())
-        if "maintained_until" not in state:
-            engine.advance(state, state["last"], self.timezone)
         state["last"] = max(state["last"], int(now.timestamp()))
         return engine.daily_production(state)
 
@@ -114,14 +108,14 @@ class FactoryStoreMixin:
             record = conn.execute("SELECT created_at FROM checkin_records WHERE user_id=? "
                                   "ORDER BY date_key DESC LIMIT 1", (uid,)).fetchone()
             if record:
-                state["active_until"] = _epoch(record[0]) + 86400
+                state["active_until"] = _epoch(record[0]) + engine.ACTIVE_DURATION
         return state
 
     async def factory_action(self, user_id, request_id, action, value=None, *, expected_level=None, expected_price=None,
                              expected_fee=None):
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 200:
             raise ValueError("缺少工廠交易識別碼")
-        if action not in ("buy", "upgrade", "recipe", "claim", "maintain", "preserve"):
+        if action not in ("buy", "upgrade", "recipe", "claim"):
             raise ValueError("未知的工廠操作")
         async with self._lock:
             return await asyncio.to_thread(self._factory_transaction, str(user_id), request_id, action,
@@ -194,14 +188,4 @@ class FactoryStoreMixin:
             state["claimed"] += gross
             return gross - fee, {"gross": gross, "fee": fee, "net": gross - fee,
                                  "message": f"領取 {gross} 碗，手續費 {fee} 碗，實領 {gross-fee} 碗"}
-        if action == "maintain":
-            price = engine.maintenance_cost(state)
-            if price == 0 or state["maintained_until"] > state["last"]:
-                raise ValueError("目前無須再繳設備維持費")
-            state["maintained_until"] = state["last"] + engine.DAY
-            return -price, {"message": f"已付 {price} 碗設備維持費，從現在起維護 24 小時"}
-        if not state["levels"][8] or state["preserved"]:
-            raise ValueError("尚無加工廠或今晚已經保鮮")
-        price = engine.preservation_cost(state)
-        state["preserved"] = True
-        return -price, {"message": f"已付 {price} 碗保鮮費，今晚待領白飯免扣"}
+        raise ValueError("未知的工廠操作")

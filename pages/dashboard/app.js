@@ -203,17 +203,12 @@ function renderFarm() {
   $("farmStats").replaceChildren(); $("farmActions").replaceChildren();
   if (!member) { $("farmStatus").textContent = "尚無成員資料，請先簽到。"; rows("farmStations", [], 5, () => {}); return; }
   const time = value => value ? new Date(value * 1000).toLocaleString("zh-TW", {timeZone: farm.timezone, hour12: false}) : "尚未啟用";
-  $("farmStatus").textContent = !farm.enabled ? "朋友卡目前暫停營業，僅可查看。" : !member.levels[0] ? "尚未購買農田，可從下方農田站開始。" : `農田${member.active_until > member.last ? "生產中" : "待簽到啟動"} · 簽到效期至 ${time(member.active_until)} · 設備維護${member.maintenance_cost === 0 ? "免費" : member.maintained ? `至 ${time(member.maintained_until)}` : "待繳費"}（${farm.timezone}）`;
+  $("farmStatus").textContent = !farm.enabled ? "朋友卡目前暫停營業，僅可查看。" : !member.levels[0] ? "尚未購買農田，可從下方農田站開始。" : `全線${member.active_until > member.last ? "生產中" : "停機，待簽到啟動"} · 簽到效期至 ${time(member.active_until)}（${farm.timezone}）`;
   for (const [label, value] of [["錢包白飯", member.coins], ["全廠日產（碗／日）", member.daily_production], ["待領白飯", member.pending], ["今日已領（含手續費）", `${member.claimed} / 100`]]) {
     const card = document.createElement("article"), name = document.createElement("span"), total = document.createElement("strong"); name.textContent = label; total.textContent = value; card.append(name, total); $("farmStats").append(card);
   }
   const actionBox = $("farmActions"), gross = member.claimable, fee = member.claim_fee;
   farmButton(actionBox, member, `領取 ${gross} 白飯`, {action: "claim", value: gross, expected_fee: fee}, `從待領白飯取出 ${gross} 碗，手續費 ${fee} 碗，實際入帳 ${gross - fee} 碗。`, gross ? "" : "目前沒有可領白飯或已達今日上限");
-  for (const [action, label, price, blocked] of [
-    ["maintain", "維護設備 24 小時", member.maintenance_cost, !member.levels[0] || member.maintained || !member.maintenance_cost],
-    ["preserve", "今晚保鮮", member.preservation_cost, !member.levels[8] || member.preserved]]) {
-    farmButton(actionBox, member, `${label} · ${price} 白飯`, {action, expected_price: price}, `${label}：確認後從此成員錢包扣除 ${price} 白飯。`, blocked ? "目前無須或尚無設備可操作" : member.coins < price ? "白飯不足" : "");
-  }
   const stock = member.stock, sum = values => values.reduce((a, b) => a + b, 0);
   const inventory = [`${stock.field} 袋`, `${stock.field} 袋待運`, `濕穀 ${stock.wet}／乾穀 ${stock.dry} 公斤`, `${stock.dry} 公斤待運`, `乾穀 ${stock.grain} 公斤／成米 ${sum(stock.milled)} 份`, `${sum(stock.milled)} 份待運`, `${sum(stock.frozen)} 份`, `${sum(stock.frozen)} 份待送`, `待煮 ${sum(stock.kitchen)} 份／待領 ${member.pending} 碗`];
   rows("farmStations", farm.stations.map((s, index) => ({...s, index})), 5, (tr, station) => {

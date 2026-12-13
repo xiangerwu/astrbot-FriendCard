@@ -226,5 +226,5 @@ async def test_render_deadline_cancels_hung_renderer(monkeypatch):
     with pytest.raises(TimeoutError):
         await plugin._render_checkin_card_with_fallback(
             SimpleNamespace(), profile=_profile(), record=_record(),
-            background=None, bot_name="test", preferred_tier="极致")
+            background=None, bot_name="test", preferred_tier="極致")
     assert cancelled == [True]

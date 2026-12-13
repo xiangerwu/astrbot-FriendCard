@@ -492,9 +492,9 @@ class CheckinApplicationMixin:
             [
                 heading,
                 f"日期: {record.date_key}",
-                f"今日奖励: 金币 +{record.coins_reward}，好感度 +{reward:.2f}",
+                f"今日奖励: 白飯 +{record.coins_reward}，好感度 +{reward:.2f}",
                 f"累计签到: {record.total_days_after} 天，连续签到: {record.streak_days_after} 天",
-                f"金币: {record.total_coins_after}，好感度: {affection:.2f}（{level['name']}）",
+                f"白飯: {record.total_coins_after}，好感度: {affection:.2f}（{level['name']}）",
                 record.greeting or record.note,
             ]
         )

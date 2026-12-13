@@ -238,7 +238,7 @@ class FeatureStoreMixin:
                         theme_id,
                         cost,
                         False,
-                        f"金币不足，需要 {cost}，当前只有 {coins}。",
+                        f"白飯不足，需要 {cost}，当前只有 {coins}。",
                     )
                 remaining = coins - cost
                 conn.execute(
@@ -289,7 +289,7 @@ class FeatureStoreMixin:
             theme_id,
             cost,
             False,
-            f"购买成功，消耗 {cost} 金币并已切换主题。",
+            f"购买成功，消耗 {cost} 白飯并已切换主题。",
         )
 
     def _select_theme_sync(self, user_id: str, theme_id: str) -> str:

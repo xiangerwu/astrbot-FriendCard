@@ -1,5 +1,6 @@
 import asyncio
 from io import BytesIO
+from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -106,6 +107,9 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
         assert image.size == (720, 240)
     farm = await (await client.get(prefix + "/farm")).get_json()
     assert len(farm["stations"]) == 9 and farm["members"][0]["levels"] == [0] * 9
+    dashboard = (Path(__file__).parents[1] / "pages/dashboard/app.js").read_text(encoding="utf-8")
+    assert 'action: "maintain"' not in dashboard and "member.maintenance_cost" not in dashboard
+    assert 'action: "claim"' in dashboard and "factory_maintain" in dashboard
     assert await store.export_manager_data() == before  # Viewing never purchases or creates land.
     coins = await store.find_coins("123")
     order = {"user_id": "123", "request_id": "manager-farm-first", "action": "buy", "value": 0,
@@ -117,7 +121,8 @@ async def test_manager_api_validates_settings_uploads_and_balances(tmp_path):
     assert await store.find_coins("123") == coins - 5
     farm = await (await client.get(prefix + "/farm")).get_json()
     assert farm["members"][0]["levels"][0] == 1
-    for change in ({"expected_level": True}, {"user_id": None}, {"action": "reset"}, {"expected_price": None}):
+    for change in ({"expected_level": True}, {"user_id": None}, {"action": "reset"},
+                   {"action": "maintain"}, {"expected_price": None}):
         assert (await client.post(prefix + "/farm/action", json=order | change)).status_code == 400
     response = await client.post(prefix + "/achievements/patron", json={"user_id": "123", "enabled": True})
     assert response.status_code == 200

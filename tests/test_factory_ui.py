@@ -36,7 +36,7 @@ def test_production_map_keeps_each_level_beside_its_station():
 def test_manual_titles_drop_redundant_counters():
     daily = manual_page("123", 13, 0)[0]
     assert daily.title == "📖 每日流程" and daily.footer == "白飯工廠手冊"
-    assert "24 小時" in daily.description and "10 碗" in daily.description
+    assert "25 小時" in daily.description and "自動領取" in daily.description
     assert manual_page("123", 2, 0)[0].title == "📖 農田 · 1/9"
 
 
@@ -64,7 +64,7 @@ async def test_factory_private_pages_and_purchase(tmp_path):
             assert lines[1].endswith(("／日", "份")) and "購入後" in lines[1]
             assert [b.label for b in panel[-1].buttons] == ["📖 手冊", "回總覽"]
         else:
-            assert fields == ["錢包", "預估日產", "待領", "農田", "維護", "保鮮", "下一步"]
+            assert fields == ["錢包", "預估日產", "待領", "農田", "下一步"]
             assert [b.label for b in panel[-1].buttons] == ["📖 手冊", "回朋友卡"]
 
     async def press(data, private=True, sender="123", click_id=789):
@@ -127,18 +127,17 @@ async def test_established_factory_puts_daily_actions_on_dashboard(tmp_path):
     store = CheckinStore(tmp_path)
     await store.checkin(user_id="123", username="玩家", bot_name="鯨")
     state = await store.factory_status("123")
-    operating = dict(state, levels=[3] * 9, maintained=False, preserved=False, maintenance_cost=2,
-                     preservation_cost=3, pending=30, claimed=0)
+    operating = dict(state, levels=[3] * 9, maintained=False, maintenance_cost=2,
+                     pending=30, claimed=0)
     content, chain = factory_page("123", operating, 0)
     assert all(unit.endswith(" LV3") for unit in units(content))
     actions = [b.action.data for row in chain[1:] for b in row.buttons if "op" in b.action.data]
     assert [(a["op"], a["control"]) for a in actions] == [
         ("claim", "免費領 20 碗"),
         ("claim", "全領 30 碗 · 費 1"),
-        ("maintain", "維護 24 小時 · 2 碗"),
-        ("preserve", "今晚保鮮 · 3 碗")]
+    ]
     assert all(a["page"] == 0 for a in actions)
-    assert {f.name: f.value for f in chain[0].to_discord_embed().fields}["維護"] == "停機，待付 2 碗"
+    assert "維護" not in {f.name for f in chain[0].to_discord_embed().fields}
     # Recipes belong to the mill; the retired 米種/每日/領取 pages fall back to the dashboard.
     _, mill = factory_page("123", operating, 6)
     assert [b.label for b in mill[3].buttons] == ["◀ 上一站", f"升級 · {operating['upgrade_prices'][4]} 碗",

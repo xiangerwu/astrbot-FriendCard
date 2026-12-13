@@ -182,7 +182,7 @@ class GreetingContext:
             ("累计签到", f"{self.total_days} 天"),
             (
                 "今日奖励",
-                f"金币 +{self.coins_reward}，好感度 +{self.affection_reward:g}",
+                f"白飯 +{self.coins_reward}，好感度 +{self.affection_reward:g}",
             ),
         ]
         if self.secondary_events:

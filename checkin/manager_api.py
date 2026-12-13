@@ -120,7 +120,7 @@ class ManagerApi:
         if not self.plugin._cfg_bool("checkin_enabled", True):
             raise ValueError("朋友卡目前暫停營業")
         action = body.get("action")
-        if action not in ("buy", "upgrade", "recipe", "claim", "maintain", "preserve"):
+        if action not in ("buy", "upgrade", "recipe", "claim"):
             raise ValueError("未知的工廠操作")
         value = body.get("value")
         quotes = {}
@@ -128,7 +128,7 @@ class ManagerApi:
             integer(value, "設施或配方", 0, 8 if action != "recipe" else 2)
         if action in ("buy", "upgrade"):
             quotes["expected_level"] = integer(body.get("expected_level"), "設施等級", 0, 6)
-        if action in ("buy", "upgrade", "maintain", "preserve"):
+        if action in ("buy", "upgrade"):
             quotes["expected_price"] = integer(body.get("expected_price"), "確認價格", 0, 2_000_000_000)
         if action == "claim":
             integer(value, "領取量", 1, 100)

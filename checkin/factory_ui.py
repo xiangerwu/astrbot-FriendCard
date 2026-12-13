@@ -66,30 +66,15 @@ def _overview(uid, state):
     claimed = state["claimed"]
     gross = min(100 - claimed, state["pending"])
     fee = claim_fee(claimed + gross) - claim_fee(claimed)
-    cost = state["maintenance_cost"]
     if state["last"] < state["active_until"]:
-        farm = f"開工至 <t:{state['active_until']}:t>"
+        farm = f"全線運轉至 <t:{state['active_until']}:f>"
     else:
-        farm = "休耕，簽到後開工"
-    if not cost:
-        upkeep = "免維護"
-    elif not state["maintained"]:
-        upkeep = f"停機，待付 {cost} 碗"
-    elif state.get("maintained_until"):
-        upkeep = f"有效至 <t:{state['maintained_until']}:t>"
-    else:
-        upkeep = "已維護"
-    if not levels[8]:
-        fresh = "未建加工廠"
-    else:
-        fresh = "今晚已保鮮" if state["preserved"] else "今晚未保鮮"
+        farm = "全線停機，簽到後開工"
     fields = [
         {"name": "錢包", "value": f"**{state['coins']}** 碗", "inline": True},
         {"name": "預估日產", "value": f"**{state['daily_production']}** 碗／日", "inline": True},
         {"name": "待領", "value": f"**{state['pending']}** 碗 · 今日還可領 {100 - claimed}", "inline": True},
         {"name": "農田", "value": farm, "inline": True},
-        {"name": "維護", "value": upkeep, "inline": True},
-        {"name": "保鮮", "value": fresh, "inline": True},
     ]
     missing = [STATION_STRIP[i] for i, level in enumerate(levels) if not level]
     rates = station_rates(state)
@@ -97,10 +82,8 @@ def _overview(uid, state):
         hint = "點下方 🌾 農田，購入第一甲田 · 5 碗"
     elif missing:
         hint = f"產線還缺{'、'.join(missing)}，建齊九站才會出飯"
-    elif cost and not state["maintained"]:
-        hint = "設備停機中，付維護費後恢復運轉"
     elif state["last"] >= state["active_until"]:
-        hint = "農田休耕中，簽到後恢復生產"
+        hint = "全線停機中，簽到後恢復生產"
     elif state["stock"]["field"] and rates[0] > rates[1]:
         hint = f"田邊堆了 {state['stock']['field']} 袋，列車運量低於農田產量"
     else:
@@ -115,11 +98,6 @@ def _overview(uid, state):
             actions.append(_button(uid, 0, f"全領 {gross} 碗 · 費 {fee}", "claim", value=gross, fee=fee))
         else:
             actions.append(_button(uid, 0, f"領 {gross} 碗 · 費 {fee}", "claim", value=gross, fee=fee))
-    if cost and not state["maintained"]:
-        actions.append(_button(uid, 0, f"維護 24 小時 · {cost} 碗", "maintain", price=cost))
-    if levels[8] and not state["preserved"]:
-        price = state["preservation_cost"]
-        actions.append(_button(uid, 0, f"今晚保鮮 · {price} 碗", "preserve", price=price))
     embed = shop_embed("🍚 白飯工廠", None, fields)
     rows = _station_rows(uid)
     if actions:
@@ -223,7 +201,7 @@ async def handle_factory(plugin, event, interaction, data):
     content = None
     try:
         if operation:
-            if operation not in ("buy", "upgrade", "recipe", "maintain", "preserve", "claim"):
+            if operation not in ("buy", "upgrade", "recipe", "claim"):
                 raise ValueError("工廠操作無效")
             kwargs = {}
             if operation in ("buy", "upgrade"):
@@ -234,7 +212,7 @@ async def handle_factory(plugin, event, interaction, data):
                 if type(data.get("fee")) is not int:
                     raise ValueError("領取報價已更新，請重新開啟農田")
                 kwargs["expected_fee"] = data["fee"]
-            if operation in ("buy", "upgrade", "maintain", "preserve"):
+            if operation in ("buy", "upgrade"):
                 if type(data.get("price")) is not int:
                     raise ValueError("設施報價無效，請重新開啟農田")
                 kwargs["expected_price"] = data["price"]

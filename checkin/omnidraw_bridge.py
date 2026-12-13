@@ -338,7 +338,7 @@ class OmnidrawBridge:
         if status.checkin_enabled:
             logger.info(
                 f"{LOG_PREFIX} 检测到万象画卷已开启签到领额度，"
-                "本插件 /签到 将自动发放金币与生图额度"
+                "本插件 /签到 将自动发放白飯与生图额度"
                 "（万象画卷的 /签到 已被 stop_event 屏蔽，无需手动禁用）"
             )
         else:
